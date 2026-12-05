@@ -3,10 +3,12 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from ..schemas import Finding, Severity, UserContext, max_severity_of
+from .thresholds import value as _threshold
 
-MIN_CYCLES_FOR_PATTERN = 3
-SYMPTOM_WINDOW_DAYS = 90          # نافذة النظر في سجل الأعراض
-REPEATED_SEVERE_THRESHOLD = 3     # عدد السجلات الشديدة خلال النافذة
+# القيم من app/services/thresholds.py (مصدر واحد + حالة مراجعة).
+MIN_CYCLES_FOR_PATTERN = int(_threshold("MIN_CYCLES_FOR_PATTERN"))
+SYMPTOM_WINDOW_DAYS = int(_threshold("SYMPTOM_WINDOW_DAYS"))
+REPEATED_SEVERE_THRESHOLD = int(_threshold("REPEATED_SEVERE_THRESHOLD"))
 
 # ---------------------------------------------------------------------------
 # عتبات مستخلصة من المسودة التثقيفية (app/data/sources_draft.json) — بانتظار
@@ -16,13 +18,13 @@ REPEATED_SEVERE_THRESHOLD = 3     # عدد السجلات الشديدة خلا�
 # كلتاهما MONITOR لا MEDICAL_REVIEW، لأن مدخلات المستخدمة نفسها قد تكون ناقصة،
 # ولا نملك تمييز «دورة متوقفة فعلًا» عن «سجل لم يُحدَّث منذ مدة».
 # ---------------------------------------------------------------------------
-MAX_BLEEDING_DAYS = 7
-LONG_BLEEDING_DAYS = 10           # تصعيد عند طول نزيف بعيد عن المألوف
-AMENORRHEA_DAYS = 90
-SHORT_CYCLE_DAYS = 21
-LONG_CYCLE_DAYS = 35
-IRREGULAR_SPREAD_DAYS = 7
-IRREGULAR_SPREAD_HIGH = 14
+MAX_BLEEDING_DAYS = int(_threshold("MAX_BLEEDING_DAYS"))
+LONG_BLEEDING_DAYS = int(_threshold("LONG_BLEEDING_DAYS"))
+AMENORRHEA_DAYS = int(_threshold("AMENORRHEA_DAYS"))
+SHORT_CYCLE_DAYS = int(_threshold("SHORT_CYCLE_DAYS"))
+LONG_CYCLE_DAYS = int(_threshold("LONG_CYCLE_DAYS"))
+IRREGULAR_SPREAD_DAYS = int(_threshold("IRREGULAR_SPREAD_DAYS"))
+IRREGULAR_SPREAD_HIGH = int(_threshold("IRREGULAR_SPREAD_HIGH"))
 
 
 def _bleeding_lengths(ctx: UserContext) -> list[int]:
@@ -216,7 +218,11 @@ def compute_symptom_phase_correlations(
         except ValueError:
             continue
     starts = sorted(set(starts))
-    if not starts or len(symptoms or []) < 3:
+    min_cycles = int(_threshold("SYMPTOM_PHASE_MIN_CYCLES"))
+    min_occurrences = int(_threshold("SYMPTOM_PHASE_MIN_OCCURRENCES"))
+    # حدّ أدنى للعيّنة قبل أي إعلان ارتباط: بدونه كان عرضان في دورة واحدة
+    # يُنتجان «ارتباطًا» وهو احتمال عشوائي لا نمط.
+    if len(starts) < min_cycles or len(symptoms or []) < min_occurrences:
         return []
 
     phase_names = {
@@ -255,7 +261,7 @@ def compute_symptom_phase_correlations(
     correlated = [
         (sym, ph, count)
         for (sym, ph), count in buckets.items()
-        if count >= 2
+        if count >= min_occurrences
     ]
     if not correlated:
         return []
@@ -288,11 +294,11 @@ def compute_symptom_phase_correlations(
 #   - TODO(clinician): ANEMIA_PATTERN — نزيف كثيف + دوخة/خفقان متكرر (>= 2 مرة)
 #   - PREGNANCY_WARNING — حمل محتمل/مؤكد + نزيف أو ألم شديد => مسار طوارئ حتمي
 # ---------------------------------------------------------------------------
-INTERMENSTRUAL_MIN_CYCLES = 2     # TODO(clinician)
-POST_COITAL_MIN_COUNT = 2         # TODO(clinician)
-FUNCTIONAL_PAIN_MIN_SCORE = 4     # TODO(clinician)
-FUNCTIONAL_PAIN_MIN_CYCLES = 3    # TODO(clinician)
-ANEMIA_DIZZY_MIN_COUNT = 2        # TODO(clinician)
+INTERMENSTRUAL_MIN_CYCLES = int(_threshold("INTERMENSTRUAL_MIN_CYCLES"))
+POST_COITAL_MIN_COUNT = int(_threshold("POST_COITAL_MIN_COUNT"))
+FUNCTIONAL_PAIN_MIN_SCORE = int(_threshold("FUNCTIONAL_PAIN_MIN_SCORE"))
+FUNCTIONAL_PAIN_MIN_CYCLES = int(_threshold("FUNCTIONAL_PAIN_MIN_CYCLES"))
+ANEMIA_DIZZY_MIN_COUNT = int(_threshold("ANEMIA_DIZZY_MIN_COUNT"))
 
 NON_DIAGNOSTIC_NOTE = "هذا لا يحدد حالة طبية"
 

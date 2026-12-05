@@ -29,7 +29,8 @@
     "not_configured": "The assistant is unavailable right now, so I cannot answer this question. If something feels alarming, seeing a doctor is the right next step.",
     "does_not_mean": "This pattern does not identify a medical condition.",
     "ask_doctor_default": "What is the doctor's assessment of my recorded cycles?",
-    "consent_required": "I cannot send your data to the AI assistant without your explicit consent to AI processing. Enable “AI assistant consent” in Settings and ask again. Cycle tracking and local insights work without this option."
+    "consent_required": "I cannot send your data to the AI assistant without your explicit consent to AI processing. Enable “AI assistant consent” in Settings and ask again. Cycle tracking and local insights work without this option.",
+    "pending_threshold_note": "This result is based on a general health-education reference, not a diagnosis. Discuss it with your doctor before making any decision."
   },
   "emergency": {
     "medical": {

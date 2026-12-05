@@ -331,10 +331,12 @@ class SqliteKbStore:
         مقابل `tsv`/`ts_rank` في PostgreSQL. الدرجة هنا متجانسة (0..1) حتى
         تصلح لعتبة الصلة.
         """
-        from ..services.arabic import search_tokens
+        from ..services.arabic import search_tokens, stem_arabic
         tokens = set(search_tokens(query))
         if not tokens:
             return []
+        # مطابقة واعية بالجذر الخفيف: «دورات» تجد «دورة»، و«نزيف» تجد «النزيف».
+        token_stems = {stem_arabic(t) for t in tokens}
 
         placeholders = ",".join("?" for _ in statuses)
         query_sql = f"SELECT id, search_text FROM kb_chunks WHERE status IN ({placeholders})"
@@ -350,8 +352,10 @@ class SqliteKbStore:
             row_tokens = set((row["search_text"] or "").split())
             overlap = tokens & row_tokens
             if not overlap:
+                overlap = token_stems & {stem_arabic(t) for t in row_tokens}
+            if not overlap:
                 continue
-            scored.append((row["id"], len(overlap) / len(tokens)))
+            scored.append((row["id"], min(1.0, len(overlap) / len(tokens))))
         scored.sort(key=lambda x: x[1], reverse=True)
         return scored[:limit]
 

@@ -86,6 +86,34 @@ def normalize_for_search(text: str) -> str:
     return _WS.sub(" ", out).strip().lower()
 
 
+# سوابق/لواحق شائعة — تُزال للمقارنة فقط، لا للنص المعروض.
+_STEM_PREFIXES = ("وال", "بال", "كال", "فال", "ال", "لل")
+_STEM_SUFFIXES = ("كما", "ها", "هم", "هن", "كم", "كن", "نا",
+                  "ات", "ون", "ين", "ان", "يه", "ه", "ي")
+
+
+def stem_arabic(word: str) -> str:
+    """جذر خفيف لكلمة عربية: إزالة «ال» واللواحق الشائعة (بلا جذور صرفية).
+
+    الغرض البحثي فقط: «الدورات» و«دورة» يجب أن تتطابقا في الاسترجاع، وإلا
+    فسؤال المستخدمة بصيغة الجمع لا يجد مقالًا بصيغة المفرد. لا يُستخدم هذا
+    للتحقق الأمني ولا للنص المعروض.
+    """
+    # التطبيع أولًا: «دورة» تصبح «دوره» قبل إزالة اللاحقة.
+    w = unify_letters(strip_tashkeel(normalize_digits((word or "").strip())))
+    if len(w) <= 3:
+        return w
+    for prefix in _STEM_PREFIXES:
+        if w.startswith(prefix) and len(w) - len(prefix) >= 3:
+            w = w[len(prefix):]
+            break
+    for suffix in _STEM_SUFFIXES:
+        if w.endswith(suffix) and len(w) - len(suffix) >= 3:
+            w = w[:-len(suffix)]
+            break
+    return w
+
+
 def search_tokens(text: str) -> list[str]:
     """كلمات البحث بعد التطبيع — نتجاهل ما طوله حرف واحد (أدوات ربط)."""
     return [t for t in normalize_for_search(text).split() if len(t) > 1]

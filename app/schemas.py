@@ -245,6 +245,8 @@ class InsightsResponse(BaseModel):
     needs_doctor: bool = False
     rule_codes: list[str] = Field(default_factory=list)
     prompt_version: str = ""
+    # نص يظهر عندما يعتمد أي نتيجة على عتبة غير موقّعة طبيًا (2.4).
+    threshold_note: str = ""
 
 
 class AuditEntry(BaseModel):

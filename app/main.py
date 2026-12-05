@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 from .config import settings
 from .schemas import (
     AuditEntry,
+    SourceChunk,
     ChatRequest,
     ChatResponse,
     ConditionStatus,
@@ -83,6 +84,8 @@ from .services.rules_engine import (
 )
 from .services.security import api_key_header, key_fingerprint, limiter, login_throttle
 from .services.store import Store, StoreError
+from .services.thresholds import pending_keys as pending_threshold_keys
+from .services.thresholds import uses_pending_threshold
 from .services.validator import validate
 
 log = logging.getLogger("cyclecare")
@@ -421,6 +424,36 @@ def _check_greeting_or_identity_reply(message: str, locale: str) -> str | None:
 CONSENT_TYPES_FOR_MODEL = ("ai_processing", "ai_assistant")
 
 
+def _retrieve_sources(query: str, language_hint: str | None = None,
+                      top_k: int | None = None) -> list:
+    """الاسترجاع النشط لمسار /v1/chat: الهجين (متجه + كلمات، RRF) أولًا.
+
+    كان المسار القديم يستخدم `KeywordRag` فقط، فيختلف عن مسار /api/v1/ai.
+    الآن الاسترجاع واحد: `HybridRetriever` فوق قاعدة المعرفة، والرجوع إلى
+    البحث الكلمي القديم فقط إن لم يكن هناك مقطع معتمد أو تعذّر الاسترجاع
+    (قاعدة المعرفة غير مهيّأة). هذا ما يجعل مسار الإنتاج متسقًا مع الاختبارات.
+    """
+    if _ai_pipeline is not None:
+        try:
+            from .i18n import resolve_locale
+            result = _ai_pipeline.deps.retriever.retrieve(
+                query, language=resolve_locale(language_hint))
+            if result.chunks:
+                return [
+                    SourceChunk(
+                        id=c.id, source_name=c.source_id,
+                        section=c.title or c.topic, text=c.content,
+                        status=c.status or "verified", reviewer=c.reviewer or "",
+                        reviewed_at=c.reviewed_at or "",
+                    )
+                    for c in result.chunks
+                ]
+        except Exception as exc:  # noqa: BLE001 — الرجوع الكلمي بدل الإسقاط
+            log.warning("فشل الاسترجاع الهجين — رجوع للبحث الكلمي: %s",
+                        type(exc).__name__)
+    return _rag.retrieve(query, top_k or settings.rag_top_k)
+
+
 def _ai_consent_granted(user_key: str) -> bool:
     """هل وافقت المستخدمة صراحةً على المعالجة بالذكاء الاصطناعي؟
 
@@ -542,11 +575,11 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
         return response
 
     # 3) استرجاع المصادر
-    sources = _rag.retrieve(req.message, settings.rag_top_k)
+    sources = _retrieve_sources(req.message, req.language_hint)
     if not sources and req.mode == "summary":
         from .i18n import get_translator, resolve_locale
         summary_q = get_translator().t("retrieval.summary_query", resolve_locale(req.language_hint))
-        sources = _rag.retrieve(summary_q, settings.rag_top_k)
+        sources = _retrieve_sources(summary_q, req.language_hint)
     allowed_ids = {c.id for c in sources}
 
     # 3أ) لو كانت الرسالة تحية أو سؤال تعريفي («انت مين؟» / «مرحبا» / «بتعملي ايه؟»)
@@ -791,6 +824,18 @@ def health() -> dict[str, Any]:
         "auth_required": bool(settings.api_key),
         "country_code": settings.country_code,
         "tracker_enabled": True,
+        # الوضع النشط للاسترجاع — يوثّق أي مسار يعمل فعلًا (3.1).
+        "retrieval_mode": (
+            "hybrid_rrf" if _ai_pipeline is not None else "keyword_fallback"
+        ),
+        "retrieval": {
+            "primary": "hybrid_rrf",
+            "fallback": "keyword",
+            "hybrid_available": _ai_pipeline is not None,
+            "rrf_k": 60,
+            "embedding_backend": settings.kb_embedding_backend,
+        },
+        "pending_thresholds": pending_threshold_keys(),
         "auth_secret_configured": auth_secret_configured(),
         "accounts_enabled": True,
         "uptime_seconds": int(time.monotonic() - _STARTED_AT),
@@ -1155,9 +1200,16 @@ def insights(user_key: str | None = None, request: Request = None) -> InsightsRe
     )
     findings = compute_all_findings(ctx, symptoms, daily_logs, include_shadow=False)
     shadow = compute_shadow_findings(ctx, daily_logs)
+    # عتبة غير موقّعة طبيًا ⇒ صيغة «مرجع عام، ناقشي طبيبتك» بجانب النتائج.
+    threshold_note = ""
+    if any(uses_pending_threshold(f.rule_code) for f in findings):
+        from .i18n import get_translator, resolve_locale
+        threshold_note = get_translator().t(
+            "answer.pending_threshold_note", resolve_locale(None))
     return InsightsResponse(
         findings=findings,
         shadow_findings=shadow,
+        threshold_note=threshold_note,
         glossary={f.rule_code: _rules_glossary[f.rule_code]
                   for f in (findings + shadow) if f.rule_code in _rules_glossary},
         cycles_recorded=stats["cycles_recorded"],
