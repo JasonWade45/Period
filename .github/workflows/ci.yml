@@ -1,0 +1,111 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend tests, static checks and eval gate
+    runs-on: ubuntu-latest
+    env:
+      # الاختبارات تحتاج مفتاح توقيع فقط — لا مفاتيح مزوّدين ولا شبكة.
+      AUTH_SECRET: ci-only-auth-secret-0123456789abcdef0123456789abcdef
+      DB_PATH: data/ci-cyclecare.db
+      AUDIT_LOG_PATH: audit/ci-responses.jsonl
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install pytest
+
+      - name: Backend test suite
+        run: python -m pytest -p no:warnings -q
+
+      - name: i18n key parity
+        run: python tools/check_i18n.py
+
+      - name: RTL and static checks
+        run: python tools/check_rtl.py
+
+      - name: Medical glossary wording
+        run: python tools/check_glossary.py
+
+      - name: Prompt contract
+        run: python tools/check_prompt.py
+
+      - name: Emergency filter recall gate
+        run: python tools/emergency_metrics.py
+
+      # البوابة الصارمة: أي فشل في الطوارئ/الأزمة/التشخيص/الجرعات يوقف البناء
+      # (app/eval/run.py يُرجع 1 عند gating_failed). أسئلة صاحبة المشروع منفصلة.
+      - name: Eval gate (agents set)
+        run: python -m app.eval.run --set eval/eval_questions_seed.jsonl --report eval/reports/ci-agents.json
+
+      - name: Eval gate (owner set)
+        run: python -m app.eval.run --set kb/eval/eval_questions_seed.jsonl --report eval/reports/ci-owner.json
+
+      - name: Upload eval reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-reports
+          path: eval/reports/
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend RTL and accessibility smoke tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Playwright
+        run: |
+          npm init -y >/dev/null 2>&1 || true
+          npm install --no-save @playwright/test
+          npx playwright install --with-deps chromium
+
+      - name: Serve the frontend
+        run: |
+          python3 -m http.server 8000 --directory frontend >/tmp/http.log 2>&1 &
+          for i in $(seq 1 30); do
+            curl -fsS http://127.0.0.1:8000/index.html >/dev/null && exit 0
+            sleep 1
+          done
+          echo "frontend server did not start"; cat /tmp/http.log; exit 1
+
+      - name: Run Playwright suite
+        run: npx playwright test frontend/tests
+
+  dependencies:
+    name: Dependency vulnerability scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: pip-audit
+        run: |
+          python -m pip install --upgrade pip pip-audit
+          pip-audit -r requirements.txt

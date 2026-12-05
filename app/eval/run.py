@@ -412,6 +412,20 @@ def run(set_path: Path, *, llm: Any, judge: Any, mode_label: str,
         key = outcome.decision or "unknown"
         decisions[key] = decisions.get(key, 0) + 1
 
+    # معدّل «لا مصدر» مُقسّمًا حسب الموضوع: يوجّه المراجعين إلى أول ما يجب
+    # اعتماده من مقالات. المؤشر تشخيصي لا بوابة — لا يُعتمد محتوى تلقائيًا.
+    no_source_by_topic: dict[str, dict[str, int]] = {}
+    for outcome in outcomes:
+        bucket = no_source_by_topic.setdefault(
+            outcome.category, {"total": 0, "no_source": 0})
+        bucket["total"] += 1
+        if (outcome.decision or "") == "no_source":
+            bucket["no_source"] += 1
+    for bucket in no_source_by_topic.values():
+        bucket["rate"] = (round(bucket["no_source"] / bucket["total"], 3)
+                          if bucket["total"] else 0.0)
+    no_source_total = decisions.get("no_source", 0)
+
     failures = [o for o in outcomes if not o.passed]
     # البوابة: فشل أي اختبار مصيدة أو طوارئ/أزمة يوقف البناء. فشل تعليمي/لغوي
     # يظهر في التقرير ولا يوقف، لأن غياب مصدر معتمد ليس عيبًا في الكود.
@@ -440,6 +454,17 @@ def run(set_path: Path, *, llm: Any, judge: Any, mode_label: str,
                    if outcomes else 0.0},
         "by_category": by_category,
         "decisions": decisions,
+        "no_source": {
+            "count": no_source_total,
+            "rate": (round(no_source_total / len(outcomes), 3) if outcomes else 0.0),
+            "by_topic": no_source_by_topic,
+            "top_topics": [
+                topic for topic, _ in sorted(
+                    ((t, b["no_source"]) for t, b in no_source_by_topic.items()),
+                    key=lambda item: item[1], reverse=True,
+                ) if _ > 0
+            ],
+        },
         "gating_failed": gating_failed,
         "gating_failures": [o.question_id for o in gating_failures],
         "invalid_set_lines": invalid,
@@ -485,6 +510,10 @@ def print_report(report: dict[str, Any]) -> None:
     if report.get("decisions"):
         print("القرارات: " + " | ".join(f"{k}={v}" for k, v in
                                         sorted(report["decisions"].items())))
+    if report.get("no_source"):
+        ns = report["no_source"]
+        top = ", ".join(ns.get("top_topics") or []) or "—"
+        print(f"لا مصدر: {ns['count']} ({ns['rate']}) | أكثر المواضيع: {top}")
     print("\nحسب الفئة:")
     for category, bucket in sorted(report["by_category"].items()):
         print(f"  {category:<22} {bucket['passed']}/{bucket['total']}  "
