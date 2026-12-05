@@ -283,6 +283,14 @@ def _check_user_key(value: str) -> str:
     return key
 
 
+def _account_id(user_key: str) -> int | None:
+    """رقم الحساب من مفتاح `user:<id>`، أو None لمفتاح جهاز عشوائي."""
+    if not user_key.startswith("user:"):
+        return None
+    tail = user_key[5:]
+    return int(tail) if tail.isdigit() else None
+
+
 def _normalize_username(username: str) -> str:
     clean = (username or "").strip().lower()
     if len(clean) < 3 or len(clean) > 80:
@@ -300,9 +308,10 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from .migrations import apply_migrations
         with self._connect() as conn:
-            conn.executescript(SCHEMA)
-            self._ensure_migrated(conn)
+            # ترحيل مُرقّم مع نسخة احتياطية تلقائية على قاعدة قائمة (4.3).
+            apply_migrations(conn, self.path)
 
     @staticmethod
     def _ensure_migrated(conn: sqlite3.Connection) -> None:
@@ -932,6 +941,10 @@ class Store:
     ) -> dict:
         ukey = _check_user_key(user_key)
         start = _check_date(start_date, "start_date")
+        # تاريخ بداية في المستقبل يفسد حساب الفروق والتوقع (فرق سالب أو نطاق وهمي)،
+        # ويُنتج «دورة» لم تبدأ بعد في الرؤى والتصدير.
+        if start > date.today().isoformat():
+            raise StoreError("لا يمكن تسجيل بداية نزيف بتاريخ في المستقبل")
         raw_bleed = bleeding_days if bleeding_days is not None else length_days
         length = _check_length(raw_bleed)
         with self._connect() as conn:
@@ -1678,9 +1691,16 @@ class Store:
         }
 
     def delete_all(self, user_key: str) -> dict:
-        """حذف كل بيانات مستخدمة (حق الوصول والحذف على الجهاز والخادم)."""
+        """حذف كل بيانات مستخدمة (حق الوصول والحذف على الجهاز والخادم).
+
+        لحساب حقيقي (`user:<id>`) تُلغى أيضًا جلسات التجديد المفتوحة، وإلا بقي
+        توكن تحديث صالح بعد «حذف كل بياناتي» قادرًا على إنشاء توكنات جديدة.
+        حساب المستخدمة نفسه لا يُمس هنا (انظر `delete_account`).
+        """
+        ukey = _check_user_key(user_key)
+        revoked = 0
         with self._connect() as conn:
-            cycles = conn.execute("DELETE FROM cycles WHERE user_key = ?", (user_key,)).rowcount
+            cycles = conn.execute("DELETE FROM cycles WHERE user_key = ?", (ukey,)).rowcount
             symptoms = conn.execute("DELETE FROM symptoms WHERE user_key = ?", (user_key,)).rowcount
             conn.execute("DELETE FROM symptom_logs WHERE user_key = ?", (user_key,))
             conn.execute("DELETE FROM log_edits WHERE user_key = ?", (user_key,))
@@ -1690,5 +1710,28 @@ class Store:
             conn.execute("DELETE FROM reminders WHERE user_key = ?", (user_key,))
             conn.execute("DELETE FROM consents WHERE user_key = ?", (user_key,))
             conn.execute("DELETE FROM partner_shares WHERE user_key = ?", (user_key,))
-            conn.execute("DELETE FROM profiles WHERE user_key = ?", (user_key,))
-        return {"cycles_deleted": cycles, "symptoms_deleted": symptoms}
+            conn.execute("DELETE FROM profiles WHERE user_key = ?", (ukey,))
+            uid = _account_id(ukey)
+            if uid is not None:
+                revoked = conn.execute(
+                    "DELETE FROM auth_sessions WHERE user_id = ?", (uid,)).rowcount
+        result: dict = {"cycles_deleted": cycles, "symptoms_deleted": symptoms}
+        if revoked:
+            result["sessions_revoked"] = revoked
+        return result
+
+    def delete_account(self, user_key: str) -> dict:
+        """محو الحساب نهائيًا: البيانات ثم الحساب وجلساته (لا رجعة).
+
+        منفصل عن `delete_all` عن قصد: «حذف بياناتي» يبقي الحساب لتستمر
+        المستخدمة في التتبّع، وهذا المسار يعني مغادرة الخدمة.
+        """
+        ukey = _check_user_key(user_key)
+        summary = self.delete_all(ukey)
+        uid = _account_id(ukey)
+        deleted = False
+        if uid is not None:
+            with self._connect() as conn:
+                conn.execute("DELETE FROM auth_sessions WHERE user_id = ?", (uid,))
+                deleted = conn.execute("DELETE FROM users WHERE id = ?", (uid,)).rowcount > 0
+        return {**summary, "account_deleted": deleted}
