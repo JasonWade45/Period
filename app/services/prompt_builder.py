@@ -90,7 +90,8 @@ class PromptBuilder:
 
         return self._render({
             "MODE": mode,
-            "USER_CONTEXT": user_context.compact_json() or "{}",
+            # ملخص رقمي فقط: لا تواريخ ولا نصوص حرة تخرج للمزوّد (1.1).
+            "USER_CONTEXT": json.dumps(user_context.llm_payload(), ensure_ascii=False),
             "FINDINGS": findings_payload,
             "SOURCES": sources_payload,
             "RULE_GLOSSARY": json.dumps(glossary_used, ensure_ascii=False),

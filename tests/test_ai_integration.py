@@ -121,7 +121,10 @@ def ai_client(pipeline, tmp_path, monkeypatch):
     import app.services.security as security
 
     from app.services.store import Store
-    monkeypatch.setattr(main, "_store", Store(tmp_path / "app.db"))
+    store = Store(tmp_path / "app.db")
+    # الموافقة الصريحة على المعالجة صارت شرطًا لاستدعاء الموديل (opt-in).
+    store.set_consent("device-1", "ai_processing", True)
+    monkeypatch.setattr(main, "_store", store)
     monkeypatch.setattr(security, "settings", replace(security.settings, api_key="k-test"))
     monkeypatch.setattr(main, "_ai_pipeline", pipe, raising=False)
     monkeypatch.setattr(main, "_llm", pipe.deps.llm, raising=False)
@@ -266,3 +269,26 @@ def test_health_endpoints_report_the_knowledge_state_truthfully(ai_client, kb_st
     assert legacy["chunks_citable"] == 0
     assert legacy["chunks_text_removed"] == 6
     assert legacy["emergency_number_verified"] in (True, False)
+
+
+def test_no_model_call_without_explicit_ai_consent(ai_client, pipeline):
+    """بلا موافقة مخزّنة (أو بعد سحبها) لا يُستدعى المزوّد الخارجي إطلاقًا."""
+    _, llm, _ = pipeline
+    main._store.set_consent("device-1", "ai_processing", False)
+
+    body = _chat(ai_client, "إيه طول الدورة الشهرية الطبيعي؟").json()
+
+    assert body["decision"] == "consent_required"
+    assert body["sources_used"] == []
+    assert llm.calls == []                      # صفر نداءات للموديل
+
+
+def test_manual_consent_row_is_required_even_when_absent(ai_client, pipeline):
+    """لا صفّ موافقة = لا موافقة (opt-in)، لا العكس."""
+    _, llm, _ = pipeline
+    main._store.delete_all("device-1")          # يمسح صفّ الموافقة أيضًا
+
+    body = _chat(ai_client, "إيه طول الدورة الشهرية الطبيعي؟").json()
+
+    assert body["decision"] == "consent_required"
+    assert llm.calls == []

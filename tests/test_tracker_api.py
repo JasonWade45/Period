@@ -166,7 +166,10 @@ def test_delete_all_data_endpoint(client, monkeypatch):
                 json={"log_date": _day(1), "symptom": "صداع", "severity": 3})
 
     body = client.delete(f"/v1/data?user_key={USER}").json()
-    assert body == {"cycles_deleted": 1, "symptoms_deleted": 1}
+    assert body["cycles_deleted"] == 1
+    assert body["symptoms_deleted"] == 1
+    # الحذف يشمل سجل التدقيق أيضًا (حق الحذف الكامل).
+    assert "audit_entries_deleted" in body
     assert client.get(f"/v1/cycles?user_key={USER}").json() == []
     assert client.get(f"/v1/symptoms?user_key={USER}").json() == []
 

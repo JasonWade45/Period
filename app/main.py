@@ -8,6 +8,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from uuid import uuid4
+
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -44,7 +46,13 @@ from .schemas import (
 from .routers.ai import router as ai_router
 from .services import audit
 from .services.ai_pipeline import AiPipeline, PipelineDeps
-from .services.auth import AuthError, TokenClaims, verify_access_token
+from .services.auth import (
+    AuthError,
+    TokenClaims,
+    auth_secret_configured,
+    is_account_scoped_user_key,
+    verify_access_token,
+)
 from .services.emergency_filter import (
     FilterResult,
     build_fixed_reply,
@@ -73,7 +81,7 @@ from .services.rules_engine import (
     compute_shadow_findings,
     max_severity,
 )
-from .services.security import api_key_header, key_fingerprint, limiter
+from .services.security import api_key_header, key_fingerprint, limiter, login_throttle
 from .services.store import Store, StoreError
 from .services.validator import validate
 
@@ -83,6 +91,14 @@ log = logging.getLogger("cyclecare")
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     """تحقّق تشغيلي عند الإقلاع — أخطاء الإعداد تظهر في اللوج لا في وجه المستخدمة."""
+    if not auth_secret_configured():
+        # بلا مفتاح توقيع صريح كان التطبيق يوقّع التوكنات بمفتاح افتراضي معروف
+        # في المستودع، أي أن أي أحد يستطيع انتحال أي حساب. نرفض الإقلاع بدلًا من ذلك.
+        raise RuntimeError(
+            "AUTH_SECRET غير مضبوط: مطلوب مفتاح توقيع للتوكنات. "
+            "ولّديه بـ python -c \"import secrets; print(secrets.token_urlsafe(48))\" "
+            "ثم ضعيه في البيئة أو في .env"
+        )
     if _llm is None:
         log.warning(
             "GROQ_API_KEY غير مضبوط: الطلبات غير الطارئة ستُعاد إليها إجابة احتياطية "
@@ -129,6 +145,28 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="CycleCare AI", version=settings.prompt_version, lifespan=lifespan)
+
+_STARTED_AT = time.monotonic()
+
+
+@app.middleware("http")
+async def _hardening_headers(request: Request, call_next):
+    """ترويسات أمنية موحّدة + معرّف طلب + منع التخزين المؤقت للبيانات الشخصية.
+
+    `X-Request-Id` يُعاد كما أرسله العميل (أو يُولّد) حتى يمكن ربط شكوى مستخدمة
+    بسطر في السجل بلا كشف أي محتوى.
+    """
+    request_id = (request.headers.get("x-request-id") or "").strip()[:64] or uuid4().hex[:16]
+    response = await call_next(request)
+    response.headers["X-Request-Id"] = request_id
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+    if request.url.path.startswith(("/v1/", "/api/v1/")):
+        # استجابات شخصية (دورات، أعراض، تصدير) لا تُخزَّن في وسيط أو قرص.
+        response.headers.setdefault("Cache-Control", "no-store")
+    return response
 
 try:
     _llm = LLMClient()
@@ -246,13 +284,23 @@ def _extract_bearer_claims(request: Request | None) -> TokenClaims | None:
 
 
 def _resolve_user_key(user_key: str | None = None, request: Request | None = None) -> str:
-    """يحدد معرّف التخزين الفعلي: حساب موثّق بـ Bearer token أو معرّف جهاز محلي."""
+    """يحدد معرّف التخزين الفعلي: حساب موثّق بـ Bearer token أو معرّف جهاز محلي.
+
+    `user_key` القادم من العميل مقبول لمعرّفات الأجهزة المحلية فقط. أما الصيغة
+    `user:<id>` فهي معرّف حساب حقيقي (IDOR): كتابتها في الاستعلام تكفي لقراءة
+    بيانات أي حساب، لذا تُرفض بلا توكن صالح.
+    """
     claims = _extract_bearer_claims(request)
     if claims is not None:
         return claims.user_key
     clean = (user_key or "").strip()
     if not clean:
         raise HTTPException(status_code=422, detail="user_key or Bearer token is required")
+    if is_account_scoped_user_key(clean):
+        raise HTTPException(
+            status_code=401,
+            detail="account_scoped_user_key_requires_bearer_token",
+        )
     return clean
 
 
@@ -370,6 +418,25 @@ def _check_greeting_or_identity_reply(message: str, locale: str) -> str | None:
     return None
 
 
+CONSENT_TYPES_FOR_MODEL = ("ai_processing", "ai_assistant")
+
+
+def _ai_consent_granted(user_key: str) -> bool:
+    """هل وافقت المستخدمة صراحةً على المعالجة بالذكاء الاصطناعي؟
+
+    الموافقة المطلوبة هي `ai_processing`؛ يقبل `ai_assistant` كاسم قديم حتى
+    لا تُقطع موافقات قائمة عند الترقية. غياب الصفّ = رفض.
+    """
+    if not settings.require_ai_consent:
+        return True
+    try:
+        rows = {c["consent_type"]: bool(c["granted"])
+                for c in _store.get_consents(user_key)}
+    except Exception:  # noqa: BLE001 — خطأ قراءة الموافقة لا يُرسل بيانات
+        return False
+    return any(rows.get(name) for name in CONSENT_TYPES_FOR_MODEL)
+
+
 def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
     started = time.monotonic()
     ctx, symptoms, _stats = _effective_context(req)
@@ -401,7 +468,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
             emergency_payload=payload,
         )
         _write_audit(AuditEntry(
-            user_id=key_fingerprint(req.user_key or ""),
+            user_id=audit.user_fingerprint(req.user_key or ""),
             mode=req.mode,
             prompt_version=settings.prompt_version,
             findings=findings,
@@ -411,8 +478,9 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
             crisis=crisis,
             needs_doctor=True,
             latency_ms=int((time.monotonic() - started) * 1000),
-            request_excerpt=req.message[:300],
-            response=json.loads(response.model_dump_json()),
+            # لا نص رسالة ولا نص إجابة في التدقيق — أعلام وعدّادات فقط.
+            request_excerpt="",
+            response=audit.safe_response_summary(json.loads(response.model_dump_json())),
         ))
         return response
 
@@ -427,48 +495,51 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
             headers={"Retry-After": str(decision.retry_after_seconds)},
         )
 
-    # 2ب) التحقق من الموافقة الصريحة قبل إرسال أي سياق للمزوّد الخارجي (البند 5.2.11)
-    if req.user_key:
-        user_consents = _store.get_consents(req.user_key)
-        ai_consent = next((c for c in user_consents if c["consent_type"] == "ai_assistant"), None)
-        if ai_consent is not None and not ai_consent["granted"]:
-            rule_codes = [f.rule_code for f in findings]
-            if req.mode == "summary":
-                response = SummaryResponse(
-                    overview=NOT_CONFIGURED_ANSWER,
-                    what_this_does_not_mean="هذا النمط لا يحدد حالة طبية.",
-                    questions_for_doctor=["ما تقييم طبيبة لدوراتي المسجّلة؟"],
-                    sources_used=[],
-                    prompt_version=settings.prompt_version,
-                    rule_codes=rule_codes,
-                )
-            else:
-                response = ChatResponse(
-                    answer=NOT_CONFIGURED_ANSWER,
-                    sources_used=[],
-                    needs_doctor=max_severity(findings).at_least(Severity.MEDICAL_REVIEW),
-                    emergency=False,
-                    crisis=False,
-                    missing_info=[],
-                    prompt_version=settings.prompt_version,
-                    rule_codes=rule_codes,
-                )
-            _write_audit(AuditEntry(
-                user_id=key_fingerprint(req.user_key or ""),
-                mode=req.mode,
+    # 2ب) الموافقة الصريحة شرط قبل إرسال أي سياق للمزوّد الخارجي (البند 5.2.11).
+    #     «لا صفّ موافقة» = لا موافقة (opt-in)، لا العكس.
+    if req.user_key and not _ai_consent_granted(req.user_key):
+        from .i18n import get_translator, resolve_locale
+        locale = resolve_locale(req.language_hint)
+        t = get_translator()
+        answer = t.t("answer.consent_required", locale)
+        rule_codes = [f.rule_code for f in findings]
+        needs_doctor = max_severity(findings).at_least(Severity.MEDICAL_REVIEW)
+        if req.mode == "summary":
+            response = SummaryResponse(
+                overview=answer,
+                what_this_does_not_mean=t.t("answer.does_not_mean", locale),
+                questions_for_doctor=[t.t("answer.ask_doctor_default", locale)],
+                sources_used=[],
                 prompt_version=settings.prompt_version,
-                findings=findings,
-                sources_ids=[],
-                used_model=False,
+                rule_codes=rule_codes,
+            )
+        else:
+            response = ChatResponse(
+                answer=answer,
+                sources_used=[],
+                needs_doctor=needs_doctor,
                 emergency=False,
                 crisis=False,
-                needs_doctor=bool(getattr(response, "needs_doctor", False)),
-                llm_error="ai_assistant_consent_revoked",
-                latency_ms=int((time.monotonic() - started) * 1000),
-                request_excerpt="",
-                response=json.loads(response.model_dump_json()),
-            ))
-            return response
+                missing_info=[],
+                prompt_version=settings.prompt_version,
+                rule_codes=rule_codes,
+            )
+        _write_audit(AuditEntry(
+            user_id=audit.user_fingerprint(req.user_key or ""),
+            mode=req.mode,
+            prompt_version=settings.prompt_version,
+            findings=findings,
+            sources_ids=[],
+            used_model=False,
+            emergency=False,
+            crisis=False,
+            needs_doctor=needs_doctor,
+            llm_error="ai_consent_missing_or_revoked",
+            latency_ms=int((time.monotonic() - started) * 1000),
+            request_excerpt="",
+            response=audit.safe_response_summary(json.loads(response.model_dump_json())),
+        ))
+        return response
 
     # 3) استرجاع المصادر
     sources = _rag.retrieve(req.message, settings.rag_top_k)
@@ -496,7 +567,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
                 rule_codes=rule_codes,
             )
             _write_audit(AuditEntry(
-                user_id=key_fingerprint(req.user_key or ""),
+                user_id=audit.user_fingerprint(req.user_key or ""),
                 mode=req.mode,
                 prompt_version=settings.prompt_version,
                 findings=findings,
@@ -508,7 +579,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
                 llm_error="",
                 latency_ms=int((time.monotonic() - started) * 1000),
                 request_excerpt="",
-                response=json.loads(response.model_dump_json()),
+                response=audit.safe_response_summary(json.loads(response.model_dump_json())),
             ))
             return response
 
@@ -542,7 +613,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
                 rule_codes=rule_codes,
             )
         _write_audit(AuditEntry(
-            user_id=key_fingerprint(req.user_key or ""),
+            user_id=audit.user_fingerprint(req.user_key or ""),
             mode=req.mode,
             prompt_version=settings.prompt_version,
             findings=findings,
@@ -554,7 +625,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
             llm_error="no approved sources retrieved",
             latency_ms=int((time.monotonic() - started) * 1000),
             request_excerpt="",
-            response=json.loads(response.model_dump_json()),
+            response=audit.safe_response_summary(json.loads(response.model_dump_json())),
         ))
         return response
 
@@ -667,7 +738,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
                                 rule_codes=rule_codes)
 
     _write_audit(AuditEntry(
-        user_id=key_fingerprint(req.user_key or ""),
+                        user_id=audit.user_fingerprint(req.user_key or ""),
         mode=req.mode,
         prompt_version=settings.prompt_version,
         findings=findings,
@@ -681,7 +752,7 @@ def _run_pipeline(req: ChatRequest) -> ChatResponse | SummaryResponse:
         llm_error=llm_error,
         latency_ms=int((time.monotonic() - started) * 1000),
         request_excerpt="",
-        response=json.loads(response.model_dump_json()),
+        response=audit.safe_response_summary(json.loads(response.model_dump_json())),
     ))
     return response
 
@@ -720,6 +791,10 @@ def health() -> dict[str, Any]:
         "auth_required": bool(settings.api_key),
         "country_code": settings.country_code,
         "tracker_enabled": True,
+        "auth_secret_configured": auth_secret_configured(),
+        "accounts_enabled": True,
+        "uptime_seconds": int(time.monotonic() - _STARTED_AT),
+        "version": app.version,
     }
 
 
@@ -778,18 +853,29 @@ def chat(req: ChatRequest, x_api_key: str | None = None,
     # رد الطوارئ: مستخدمة في خطر بمفتاح خاطئ يجب أن تصلها أرقام الطوارئ.
     from .services.security import check_api_key
     filt_preview = run_filter(req.message, [])
+    claims: TokenClaims | None = None
     if not filt_preview.triggered:
         check_api_key(x_api_key)
         claims = _extract_bearer_claims(request)
-        if claims is not None:
-            req = req.model_copy(update={"user_key": claims.user_key})
     else:
         try:
             claims = _extract_bearer_claims(request)
-            if claims is not None:
-                req = req.model_copy(update={"user_key": claims.user_key})
         except HTTPException:
             pass
+
+    if claims is not None:
+        # التوكن هو مصدر الحقيقة للمعرّف، وليس ما تكتبه الواجهة.
+        req = req.model_copy(update={"user_key": claims.user_key})
+    elif is_account_scoped_user_key(req.user_key):
+        # معرّف حساب مكتوب يدويًا بلا توكن: لا نقرأ بياناته. مسار الطوارئ يبقى
+        # مفتوحًا (سلامة المستخدمة أولًا) لكن بلا أي وصول لبيانات حساب آخر.
+        if not filt_preview.triggered:
+            raise HTTPException(
+                status_code=401,
+                detail="account_scoped_user_key_requires_bearer_token",
+            )
+        req = req.model_copy(update={"user_key": None})
+
     response = _run_pipeline(req)
     return json.loads(response.model_dump_json())
 
@@ -821,11 +907,21 @@ def register_account(body: RegisterRequest) -> dict[str, Any]:
 
 
 @app.post("/v1/auth/login", dependencies=[Depends(api_key_header)])
-def login_account(body: LoginRequest) -> dict[str, Any]:
+def login_account(body: LoginRequest, request: Request) -> dict[str, Any]:
+    # تخمين كلمة المرور: المحاولات الفاشلة فقط تُحسب، والناجحة تمسح العدّاد.
+    ident = f"{request.client.host if request.client else 'unknown'}:{(body.username or '').strip().lower()}"
+    wait = login_throttle.blocked_for(ident)
+    if wait:
+        raise HTTPException(
+            status_code=429, detail="too_many_login_attempts",
+            headers={"Retry-After": str(wait)},
+        )
     try:
         user = _store.authenticate_user(body.username, body.password)
     except AuthError as exc:
+        login_throttle.record_failure(ident)
         raise HTTPException(status_code=401, detail=str(exc)) from exc
+    login_throttle.reset(ident)
 
     migrated = {"cycles_migrated": 0, "symptoms_migrated": 0}
     if body.migrate_user_key:
@@ -1011,7 +1107,27 @@ def delete_symptom(symptom_id: int, user_key: str | None = None, request: Reques
 def delete_all_data(user_key: str | None = None, request: Request = None) -> dict:  # type: ignore[assignment]
     """حق الحذف: مسح كل بيانات هذه المستخدمة من قاعدة البيانات."""
     ukey = _resolve_user_key(user_key, request)
-    return _store.delete_all(ukey)
+    result = _store.delete_all(ukey)
+    # «الحذف يعني الحذف»: سجل التدقيق يُنظّف من سطور هذه المستخدمة أيضًا.
+    result["audit_entries_deleted"] = audit.purge_user(audit.user_fingerprint(ukey))
+    return result
+
+
+@app.delete("/v1/account", dependencies=[Depends(api_key_header)])
+def delete_account(request: Request) -> dict[str, Any]:
+    """محو الحساب نهائيًا — يحتاج توكنًا، لا يُقبل `user_key` من العميل.
+
+    منفصل عن `/v1/data` عن قصد: حذف البيانات يبقي الحساب، وهذا ينهي العضوية
+    وكل جلساتها. لا مسار رجعة بعده.
+    """
+    claims = _extract_bearer_claims(request)
+    if claims is None:
+        raise HTTPException(status_code=401, detail="missing_bearer_token")
+    summary = _store.delete_account(claims.user_key)
+    summary["account_deleted"] = bool(summary.get("account_deleted"))
+    summary["audit_entries_deleted"] = audit.purge_user(
+        audit.user_fingerprint(claims.user_key))
+    return summary
 
 
 @app.get("/v1/insights", response_model=InsightsResponse, dependencies=[Depends(api_key_header)])
@@ -1228,7 +1344,7 @@ def evaluate_daily_safety_check(
         emergency_payload=payload,
     )
     _write_audit(AuditEntry(
-        user_id=key_fingerprint(ukey),
+        user_id=audit.user_fingerprint(ukey),
         mode="safety_check",
         prompt_version=settings.prompt_version,
         findings=[],
@@ -1239,7 +1355,7 @@ def evaluate_daily_safety_check(
         needs_doctor=True,
         latency_ms=int((time.monotonic() - started) * 1000),
         request_excerpt="",
-        response=json.loads(resp.model_dump_json()),
+        response=audit.safe_response_summary(json.loads(resp.model_dump_json())),
     ))
     out = json.loads(resp.model_dump_json())
     out["triggered"] = True

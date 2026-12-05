@@ -132,6 +132,26 @@ class UserContext(BaseModel):
     def compact_json(self) -> str:
         return self.model_dump_json(exclude_none=True)
 
+    def llm_payload(self) -> dict[str, Any]:
+        """ما يُرسل للمزوّد الخارجي: ملخص رقمي فقط.
+
+        لا تواريخ بداية الدورات، ولا أسماء حالات، ولا معرّفات، ولا نصوص حرة.
+        `last_cycles` تحمل تواريخ فعلية (بيانات صحية خامة) فتُستبدل بأطوال
+        النزيف الرقمية فقط. القواعد (Findings) هي التي تحمل الأدلة الرقمية.
+        """
+        bleeding = [c.length_days for c in self.last_cycles if c.length_days]
+        payload: dict[str, Any] = {
+            "age": self.age,
+            "contraception": self.contraception,
+            "pregnancy_status": self.pregnancy_status,
+            "cycles_recorded": self.cycles_recorded,
+            "avg_cycle_days": self.avg_cycle_days,
+            "cycle_gaps": list(self.cycle_gaps),
+            "recent_bleeding_days": bleeding,
+            "conditions_count": len(self.conditions),
+        }
+        return {k: v for k, v in payload.items() if v not in (None, [], "")}
+
 
 class ChatTurn(BaseModel):
     role: str

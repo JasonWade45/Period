@@ -18,8 +18,9 @@ from fastapi import APIRouter, Header, HTTPException, Request, status
 
 from ..config import settings
 from ..i18n import get_translator, resolve_locale
-from ..schemas import AiChatRequest, AiChatResponse, AiSummaryResponse
+from ..schemas import AiChatRequest, AiChatResponse, AiSummaryResponse, RetrievalMeta
 from ..services.ai_pipeline import AiPipeline, PipelineDeps, resolve_request_language
+from ..services.auth import AuthError, is_account_scoped_user_key, verify_access_token
 from ..services.emergency_filter import run_filter
 from ..services.security import check_api_key
 from ..services.store import StoreError
@@ -74,6 +75,38 @@ def _error(request: Request, code: str, status_code: int) -> HTTPException:
                                  "message": get_translator().error(code, locale)})
 
 
+def _ai_consent_granted(store, user_key: str) -> bool:
+    """الموافقة الصريحة على المعالجة بالذكاء الاصطناعي — غياب الصفّ = رفض."""
+    if not settings.require_ai_consent:
+        return True
+    try:
+        rows = {c["consent_type"]: bool(c["granted"])
+                for c in store.get_consents(user_key)}
+    except Exception:  # noqa: BLE001 — خطأ قراءة الموافقة = لا إرسال
+        return False
+    return any(rows.get(name) for name in ("ai_processing", "ai_assistant"))
+
+
+def _bearer_user_key(request: Request) -> Optional[str]:
+    """مفتاح الحساب من التوكن إن وُجد توكن صالح.
+
+    بدونها كان عميل مسجّل الدخول يرسل `user_key=user:1` + `Authorization: Bearer`
+    فيُرفض بـ401 رغم أن توكنه سليم — أي أن كل مستخدمة مسجّلة تفقد المساعد.
+    """
+    token = (request.headers.get("x-user-token") or "").strip()
+    if not token:
+        header = (request.headers.get("authorization") or "").strip()
+        if not header.lower().startswith("bearer "):
+            return None
+        token = header[7:].strip()
+    if not token:
+        return None
+    try:
+        return verify_access_token(token).user_key
+    except AuthError:
+        return None
+
+
 def _authenticate(request: Request, req: AiChatRequest, x_api_key: Optional[str]) -> None:
     """المصادقة — إلا إن كان الفلتر سيتدخّل بالطوارئ، فسلامة المستخدمة أولًا."""
     try:
@@ -97,6 +130,18 @@ def ai_chat(req: AiChatRequest, request: Request,
 
     _authenticate(request, req, x_api_key)
 
+    # معرّف الحساب (user:<id>) لا يُقبل من العميل بلا توكن: كتابته في الطلب
+    # تكفي لقراءة بيانات أي حساب. الطوارئ تبقى مستثناة من الحجب، لكن بلا قراءة
+    # بيانات، ثم يُرفض أي استخدام عادي بـ 401.
+    claims_key = _bearer_user_key(request)
+    if claims_key is not None:
+        req = req.model_copy(update={"user_key": claims_key})
+    elif is_account_scoped_user_key(req.user_key):
+        if not run_filter(req.message, []).triggered:
+            raise _error(request, "account_user_key_requires_token",
+                         status.HTTP_401_UNAUTHORIZED)
+        req = req.model_copy(update={"user_key": None})
+
     # حدّ المعدّل: بعد الفلتر عن قصد (نفس قاعدة المسار القديم)
     identity = req.user_key or "anonymous"
     limiter = getattr(request.app.state, "limiter", None)
@@ -106,8 +151,18 @@ def ai_chat(req: AiChatRequest, request: Request,
         exc.headers = {"Retry-After": str(decision.retry_after_seconds)}
         raise exc
 
-    context, symptoms = _effective_context(request, req)
     language = resolve_request_language(req, request.headers.get("accept-language"))
+    store = getattr(request.app.state, "store", None)
+    if req.user_key and store is not None and not _ai_consent_granted(store, req.user_key):
+        # بلا موافقة: لا موديل ولا سياق — رد ثابت يشرح كيف تُفعَّل الموافقة.
+        return AiChatResponse(
+            answer=get_translator().t("answer.consent_required", language),
+            decision="consent_required", language=language,
+            prompt_version=settings.prompt_version,
+            retrieval=RetrievalMeta(kind="disabled"),
+        )
+
+    context, symptoms = _effective_context(request, req)
     if req.language is None:
         req = req.model_copy(update={"language": language})
 
@@ -123,6 +178,13 @@ def ai_summary(req: AiChatRequest, request: Request,
     القواعد تمرّ بالفلتر كما هي."""
     _authenticate(request, req, x_api_key)
 
+    claims_key = _bearer_user_key(request)
+    if claims_key is not None:
+        req = req.model_copy(update={"user_key": claims_key})
+    elif is_account_scoped_user_key(req.user_key):
+        raise _error(request, "account_user_key_requires_token",
+                     status.HTTP_401_UNAUTHORIZED)
+
     identity = req.user_key or "anonymous"
     limiter = getattr(request.app.state, "limiter", None)
     decision = limiter.check(identity) if limiter else None
@@ -130,6 +192,19 @@ def ai_summary(req: AiChatRequest, request: Request,
         exc = _error(request, "rate_limited", status.HTTP_429_TOO_MANY_REQUESTS)
         exc.headers = {"Retry-After": str(decision.retry_after_seconds)}
         raise exc
+
+    store = getattr(request.app.state, "store", None)
+    language = resolve_request_language(req, request.headers.get("accept-language"))
+    if req.user_key and store is not None and not _ai_consent_granted(store, req.user_key):
+        t = get_translator()
+        return AiSummaryResponse(
+            overview=t.t("answer.consent_required", language),
+            what_this_does_not_mean=t.t("answer.does_not_mean", language),
+            questions_for_doctor=[t.t("answer.ask_doctor_default", language)],
+            decision="consent_required", language=language,
+            prompt_version=settings.prompt_version,
+            retrieval=RetrievalMeta(kind="disabled"),
+        )
 
     context, symptoms = _effective_context(request, req)
     pipeline = _pipeline(request)

@@ -12,7 +12,6 @@
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from dataclasses import dataclass
@@ -36,6 +35,7 @@ from ..schemas import (
     UserContext,
 )
 from .arabic import has_arabic
+from .audit import safe_response_summary, user_fingerprint
 from .emergency_filter import (
     FilterResult,
     build_fixed_reply,
@@ -86,8 +86,8 @@ class AiPipeline:
     def _to_source_chunks(self, chunks: list[RetrievedChunk]) -> list[SourceChunk]:
         """تحويل مقاطع قاعدة المعرفة إلى شكل البرومبت.
 
-        الحالة تُنقل كـ`verified` لأن الاسترجاع لا يمرّر إلا المعتمد (أو المسودة
-        التجريبية عند KB_ALLOW_DRAFT)، و`reviewer` يُملأ من سجلّ المقطع.
+        الحالة تُنقل من المخزن لا تُفترض: المسودة التجريبية (KB_ALLOW_DRAFT)
+        كانت تُوصف للموديل بأنها «verified»، فيصوغ إحالة طبية لغير مُراجَع.
         """
         out: list[SourceChunk] = []
         for chunk in chunks:
@@ -96,7 +96,9 @@ class AiPipeline:
                 source_name=chunk.source_id,
                 section=chunk.title or chunk.topic,
                 text=chunk.content,
-                status="verified",
+                status=chunk.status or "verified",
+                reviewer=chunk.reviewer,
+                reviewed_at=chunk.reviewed_at,
             ))
         return out
 
@@ -149,13 +151,15 @@ class AiPipeline:
         if self.deps.audit_writer is None:
             return
         entry = AuditEntry(
-            user_id=hashlib.sha256((req.user_key or "anonymous").encode()).hexdigest()[:16],
+            user_id=user_fingerprint(req.user_key or "anonymous"),
             mode="chat", prompt_version=settings.prompt_version,
             findings=findings, sources_ids=list(sources_ids), used_model=used_model,
             emergency=emergency, crisis=crisis, needs_doctor=needs_doctor,
             validator_retries=retries, fallback=fallback, llm_error=llm_error,
             latency_ms=int((time.monotonic() - started) * 1000),
-            request_excerpt=excerpt, response=response or {},
+            # لا نص إجابة ولا نص رسالة: أعلام وعدّادات فقط.
+            request_excerpt=excerpt,
+            response=safe_response_summary(response),
         )
         extra = {"language": language, "model": model, "decision": code,
                  "message_len": len(req.message)}

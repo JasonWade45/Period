@@ -80,6 +80,16 @@ class Settings:
 
     # Audit
     audit_log_path: Path = Path(_env("AUDIT_LOG_PATH", str(APP_DIR / ".." / "audit" / "responses.jsonl")))
+    # سياسة الاحتفاظ: تُطبَّق بمهمة `python -m app.services.audit --purge`
+    # (وعند الإقلاع فقط إن فُعِّل AUDIT_PURGE_ON_START صراحةً).
+    audit_retention_days: int = int(_env("AUDIT_RETENTION_DAYS", "90"))
+    # حدّ الحجم قبل التدوير إلى responses.jsonl.1 (0 = بلا تدوير)
+    audit_max_bytes: int = int(_env("AUDIT_MAX_BYTES", "10485760"))
+    audit_purge_on_start: bool = _env("AUDIT_PURGE_ON_START", "0") in ("1", "true", "True")
+
+    # الموافقة الصريحة على المعالجة بالذكاء الاصطناعي (ai_processing).
+    # عند التفعيل: بلا موافقة مخزّنة لا يُستدعى المزوّد الخارجي إطلاقًا.
+    require_ai_consent: bool = _env("REQUIRE_AI_CONSENT", "1") in ("1", "true", "True")
 
     # RAG (النظام القديم — يُستبدل تدريجيًا بقاعدة المعرفة)
     rag_top_k: int = int(_env("RAG_TOP_K", "5"))

@@ -116,7 +116,9 @@ def test_audit_stores_fingerprint_not_user_key(monkeypatch):
     from app.schemas import ChatRequest
     main_mod._run_pipeline(ChatRequest(message="سؤال", user_key="device-abc"))
 
-    assert captured[0].user_id == key_fingerprint("device-abc")
+    # التدقيق يستخدم بصمة موحّدة (16 حرفًا) مشتركة بين المسارين — لا المعرّف.
+    from app.services.audit import user_fingerprint
+    assert captured[0].user_id == user_fingerprint("device-abc")
     assert "device-abc" not in (captured[0].user_id or "")
 
 
