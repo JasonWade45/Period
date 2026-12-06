@@ -301,17 +301,24 @@ def _extract_bearer_claims(request: Request | None) -> TokenClaims | None:
     """يقرأ ويتحقق من X-User-Token أو Authorization: Bearer <token> إن وُجد."""
     if request is None:
         return None
-    token = (request.headers.get("x-user-token") or "").strip()
+    xtok = (request.headers.get("x-user-token") or "").strip()
+    from_x = bool(xtok)
+    token = xtok
     if not token:
         auth_header = (request.headers.get("authorization") or "").strip()
         if not auth_header.lower().startswith("bearer "):
             return None
         token = auth_header[7:].strip()
+        from_x = False
     if not token:
         return None
     try:
         return verify_access_token(token)
     except AuthError as exc:
+        # X-User-Token may carry a device token (not a JWT) — let the caller
+        # resolve it via _store.resolve_device_token instead of failing here.
+        if from_x:
+            return None
         raise HTTPException(status_code=401, detail=str(exc)) from exc
 
 
@@ -1254,12 +1261,19 @@ def register_device_token(body: dict[str, Any] | None = None, request: Request =
     if not token:
         raise HTTPException(status_code=422, detail="token_required")
     legacy = str(body.get("legacy_user_key") or "").strip() or None
-    user_key = legacy if (legacy and not is_account_scoped_user_key(legacy)) else None
+    user_key = None
+    if legacy and not is_account_scoped_user_key(legacy) and getattr(settings, "device_migration_open", True):
+        user_key = legacy
     if user_key is None:
         h = hashlib.sha256(token.encode("utf-8")).hexdigest()
         user_key = f"device:{h[:16]}"
     h = hashlib.sha256(token.encode("utf-8")).hexdigest()
-    resolved = _store.register_device_token(h, user_key)
+    try:
+        resolved = _store.register_device_token(h, user_key)
+    except Exception as e:
+        if "already claimed" in str(e):
+            raise HTTPException(status_code=409, detail="legacy_user_key_already_claimed")
+        raise
     return {"user_key": resolved, "token_hash": h}
 
 

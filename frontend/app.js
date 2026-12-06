@@ -23,6 +23,7 @@ const state = {
 
 const SETTINGS_KEY = "cyclecare_context_v1";   // بيانات شخصية (تبقى في المتصفح وتُزامن مع الخادم)
 const DEVICE_KEY = "cyclecare_device_v1";      // معرّف جهاز لعزل البيانات على الخادم
+const DEVICE_TOKEN_KEY = "cyclecare_device_token_v1"; // رمز جهاز (يُرسل في X-User-Token، لا في URL)
 const THEME_KEY = "cyclecare.theme";           // المظهر (فاتح / داكن)
 const ACCESS_TOKEN_KEY = "cyclecare.access_token";
 const REFRESH_TOKEN_KEY = "cyclecare.refresh_token";
@@ -289,6 +290,28 @@ function anonymousDeviceKey() {
     writeStored(DEVICE_KEY, key);
   }
   return key;
+}
+
+async function ensureDeviceToken() {
+  let token = readStored(DEVICE_TOKEN_KEY);
+  if (token) return token;
+  token = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random() + Math.random());
+  const legacy = readStored(DEVICE_KEY);
+  try {
+    const res = await fetch(`${API}/v1/device/register`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, legacy_user_key: legacy }),
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      writeStored(DEVICE_TOKEN_KEY, token);
+      return token;
+    }
+  } catch (e) { /* ignore */ }
+  // Fallback: keep token locally even if registration failed; retry next load.
+  writeStored(DEVICE_TOKEN_KEY, token);
+  return token;
 }
 
 function deviceKey() {
@@ -690,7 +713,7 @@ async function saveSettings() {
   writeStored(SETTINGS_KEY, JSON.stringify(form));
   updateFixedEmergencyButton(form.country_code);
   try {
-    await api(`/v1/profile?user_key=${encodeURIComponent(deviceKey())}`, "PUT", form);
+    await api(`/v1/profile`, "PUT", form);
   } catch {
     /* يعمل محليًا حتى لو تعذّر الاتصال المؤقت */
   }
@@ -703,7 +726,7 @@ async function clearSettings() {
   fillSettingsForm({});
   updateFixedEmergencyButton(null);
   try {
-    await api(`/v1/profile?user_key=${encodeURIComponent(deviceKey())}`, "PUT", {
+    await api(`/v1/profile`, "PUT", {
       age: null,
       pregnancy_status: null,
       contraception: null,
@@ -718,7 +741,7 @@ async function clearSettings() {
 async function exportAllData() {
   const ukey = deviceKey();
   try {
-    const res = await fetch(`/v1/export/full.json?user_key=${encodeURIComponent(ukey)}`);
+    const res = await fetch(`/v1/export/full.json`, { headers: { "X-User-Token": readStored(DEVICE_TOKEN_KEY) || "" } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const blob = await res.blob();
     const url = URL.createObjectURL(blob);
@@ -740,7 +763,7 @@ async function deleteAllData() {
   if (!confirm(confirmMsg)) return;
   const ukey = deviceKey();
   try {
-    const res = await fetch(`/v1/data?user_key=${encodeURIComponent(ukey)}`, { method: "DELETE" });
+    const res = await fetch(`/v1/data`, { method: "DELETE", headers: { "X-User-Token": readStored(DEVICE_TOKEN_KEY) || "" } });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     await CycleCareStorage.remove(OFFLINE_QUEUE_KEY);
     showToast(i18nText("ui.feedback.delete_ok", "تم حذف جميع البيانات."), "ok");
@@ -1085,6 +1108,9 @@ async function api(path, method = "GET", body = null, _retried = false) {
   if (accessToken) {
     opts.headers["Authorization"] = `Bearer ${accessToken}`;
     opts.headers["X-User-Token"] = accessToken;
+  } else {
+    const dtok = readStored(DEVICE_TOKEN_KEY);
+    if (dtok) opts.headers["X-User-Token"] = dtok;
   }
   if (body) {
     opts.headers["Content-Type"] = "application/json";
@@ -1428,7 +1454,7 @@ async function loadPrediction() {
   const basisEl = document.getElementById("prediction-basis-val");
   if (!insuffEl || !detailsEl) return;
   try {
-    const pred = await api(`/v1/predictions?user_key=${encodeURIComponent(deviceKey())}`);
+    const pred = await api(`/v1/predictions`);
     state.predictionWindow = pred;
     if ((pred.status !== "ok" && pred.status !== "predicted") || !pred.window_start || !pred.window_end) {
       if (pred.status === "disabled_pregnancy") {
@@ -1471,7 +1497,7 @@ async function correctCycleStartFromInput() {
     return;
   }
   try {
-    await api(`/v1/predictions/correct?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+    await api(`/v1/predictions/correct`, "POST", {
       actual_start_date: start,
       length_days: len === "" ? null : Number(len),
     });
@@ -1484,7 +1510,7 @@ async function correctCycleStartFromInput() {
 
 async function copyYesterdayLog() {
   try {
-    await api(`/v1/daily-logs/copy-yesterday?user_key=${encodeURIComponent(deviceKey())}`, "POST", {});
+    await api(`/v1/daily-logs/copy-yesterday`, "POST", {});
     await Promise.all([loadSymptoms(), loadStructuredDayLog()]);
     showToast(i18nText("ui.tracker.copied_yesterday", "تم نسخ سجل أمس وأعراضه إلى اليوم."), "ok");
   } catch (e) {
@@ -1533,8 +1559,8 @@ async function loadStructuredDayLog(requestedDate) {
     const ukey = encodeURIComponent(deviceKey());
     const loc = encodeURIComponent(currentLocale());
     const [logs, qMeta] = await Promise.all([
-      api(`/v1/daily-logs?user_key=${ukey}`),
-      api(`/v1/questions?user_key=${ukey}&log_date=${encodeURIComponent(logDate)}&locale=${loc}`),
+      api(`/v1/daily-logs`),
+      api(`/v1/questions?log_date=${encodeURIComponent(logDate)}&locale=${loc}`),
     ]);
     state.allDailyLogs = Array.isArray(logs) ? logs : [];
     const found = state.allDailyLogs.find((r) => r.log_date === logDate);
@@ -1644,7 +1670,7 @@ async function flushOfflineDailyLogQueue() {
     if (!Array.isArray(queue) || !queue.length) return;
     const ukey = encodeURIComponent(deviceKey());
     for (const item of queue) {
-      await api(`/v1/daily-logs?user_key=${ukey}`, "PUT", item);
+      await api(`/v1/daily-logs`, "PUT", item);
     }
     await CycleCareStorage.remove(OFFLINE_QUEUE_KEY);
     await loadStructuredDayLog();
@@ -1718,9 +1744,9 @@ async function skipAllInitialOnboarding() {
   if (card) card.hidden = true;
   try {
     const ukey = encodeURIComponent(deviceKey());
-    const prof = await api(`/v1/profile?user_key=${ukey}`, "GET");
+    const prof = await api(`/v1/profile`, "GET");
     const skipped = new Set([...(prof.skipped || []), "ob.goal", "ob.last_period_start", "ob.currently_bleeding"]);
-    await api(`/v1/profile?user_key=${ukey}`, "PUT", {
+    await api(`/v1/profile`, "PUT", {
       ...prof,
       skipped: Array.from(skipped),
     });
@@ -1736,7 +1762,7 @@ async function saveInitialOnboardingWizard() {
   const wiz = state.wizardDraft || {};
   try {
     const ukey = encodeURIComponent(deviceKey());
-    const prof = await api(`/v1/profile?user_key=${ukey}`, "GET");
+    const prof = await api(`/v1/profile`, "GET");
     const answered = new Set(prof.answered || []);
     const payload = { ...prof };
     if (wiz["ob.goal"]) {
@@ -1746,7 +1772,7 @@ async function saveInitialOnboardingWizard() {
     if (wiz["ob.last_period_start"]) {
       payload.last_period_start = wiz["ob.last_period_start"];
       answered.add("ob.last_period_start");
-      await api(`/v1/cycles?user_key=${ukey}`, "POST", {
+      await api(`/v1/cycles`, "POST", {
         start_date: wiz["ob.last_period_start"],
         length_days: 5,
       });
@@ -1756,7 +1782,7 @@ async function saveInitialOnboardingWizard() {
       answered.add("ob.currently_bleeding");
     }
     payload.answered = Array.from(answered);
-    await api(`/v1/profile?user_key=${ukey}`, "PUT", payload);
+    await api(`/v1/profile`, "PUT", payload);
     await Promise.all([loadCycles(), loadStructuredDayLog()]);
     showToast(i18nText("ui.feedback.settings_saved", "تم حفظ بياناتكِ الشخصية."), "ok");
   } catch (e) {
@@ -2026,7 +2052,7 @@ function buildQuestionCard(q, draft, symptomCatalog) {
             const ukey = encodeURIComponent(deviceKey());
             const loc = encodeURIComponent(currentLocale());
             state.questionMeta = await api(
-              `/v1/questions?user_key=${ukey}&log_date=${encodeURIComponent(draft.log_date)}&bleeding_level=${encodeURIComponent(opt.code)}&locale=${loc}`
+              `/v1/questions?log_date=${encodeURIComponent(draft.log_date)}&bleeding_level=${encodeURIComponent(opt.code)}&locale=${loc}`
             );
           } catch {
             /* استمرار محلي */
@@ -2056,14 +2082,14 @@ function renderSafetyCheckCard(safetyQ) {
       row.querySelectorAll(".q-chip").forEach((c) => c.classList.remove("active"));
       btn.classList.add("active");
       if (isNone) {
-        await api(`/v1/safety-check?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+        await api(`/v1/safety-check`, "POST", {
           log_date: state.currentDayLog?.log_date || todayIso(),
           flags: ["flag.none"],
         });
         return;
       }
       try {
-        const res = await api(`/v1/safety-check?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+        const res = await api(`/v1/safety-check`, "POST", {
           log_date: state.currentDayLog?.log_date || todayIso(),
           flags: [opt.code],
           country_code: loadSettings().country_code || null,
@@ -2126,7 +2152,7 @@ function renderQuestionOfDayCard(qod) {
 async function answerQuestionOfDay(qid, value, isSkip) {
   try {
     const ukey = encodeURIComponent(deviceKey());
-    const prof = await api(`/v1/profile?user_key=${ukey}`, "GET");
+    const prof = await api(`/v1/profile`, "GET");
     const answered = new Set(prof.answered || []);
     const skipped = new Set(prof.skipped || []);
     if (isSkip) {
@@ -2145,7 +2171,7 @@ async function answerQuestionOfDay(qid, value, isSkip) {
     if (!isSkip && qid === "ob.pregnancy_status") payload.pregnancy_status = value;
     if (!isSkip && qid === "ob.contraception") payload.contraception_method = value;
     if (!isSkip && qid === "ob.family_bleeding") payload.family_bleeding_history = value;
-    await api(`/v1/profile?user_key=${ukey}`, "PUT", payload);
+    await api(`/v1/profile`, "PUT", payload);
     await loadStructuredDayLog();
     showToast(i18nText("ui.feedback.settings_saved", "تم حفظ بياناتكِ الشخصية."), "ok");
   } catch (e) {
@@ -2165,7 +2191,7 @@ async function saveStructuredDailyLog(isAutoSave = false) {
     return;
   }
   try {
-    const saved = await api(`/v1/daily-logs?user_key=${encodeURIComponent(deviceKey())}`, "PUT", payload);
+    const saved = await api(`/v1/daily-logs`, "PUT", payload);
     state.currentDayLog = saved;
     const pill = document.getElementById("today-autosave-pill");
     if (pill) {
@@ -2192,7 +2218,7 @@ async function deleteStructuredDailyLog() {
   if (!draft || !draft.log_date) return;
   try {
     await api(
-      `/v1/daily-logs/${encodeURIComponent(draft.log_date)}?user_key=${encodeURIComponent(deviceKey())}`,
+      `/v1/daily-logs/${encodeURIComponent(draft.log_date)}`,
       "DELETE"
     );
     state.lastDeletedLogDate = draft.log_date;
@@ -2215,7 +2241,7 @@ async function undoDeleteStructuredDayLog() {
   if (!logDate) return;
   try {
     await api(
-      `/v1/daily-logs/${encodeURIComponent(logDate)}/undo?user_key=${encodeURIComponent(deviceKey())}`,
+      `/v1/daily-logs/${encodeURIComponent(logDate)}/undo`,
       "POST",
       {}
     );
@@ -2301,7 +2327,7 @@ function renderMonthlyCalendar(logs) {
 
 async function exportFullJson() {
   try {
-    const data = await api(`/v1/export/full.json?user_key=${encodeURIComponent(deviceKey())}`);
+    const data = await api(`/v1/export/full.json`);
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -2338,7 +2364,7 @@ function checkBackupReminder() {
 async function loadCycles() {
   const list = document.getElementById("cycles-list");
   try {
-    const rows = await api(`/v1/cycles?user_key=${encodeURIComponent(deviceKey())}`);
+    const rows = await api(`/v1/cycles`);
     renderHeroCycle(rows);
     updateCycleKpis(rows);
     loadPrediction();
@@ -2379,7 +2405,7 @@ async function addCycle() {
     return;
   }
   try {
-    await api(`/v1/cycles?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+    await api(`/v1/cycles`, "POST", {
       start_date: start,
       length_days: len === "" ? null : Number(len),
     });
@@ -2401,14 +2427,14 @@ async function removeCycle(cycleOrId) {
     if (!ok) return;
   }
   try {
-    await api(`/v1/cycles/${id}?user_key=${encodeURIComponent(deviceKey())}`, "DELETE");
+    await api(`/v1/cycles/${id}`, "DELETE");
     await loadCycles();
     showToast(
       i18nText("ui.feedback.cycle_deleted", "تم حذف الدورة."),
       "ok",
       backup
         ? async () => {
-            await api(`/v1/cycles?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+            await api(`/v1/cycles`, "POST", {
               start_date: backup.start_date,
               length_days: backup.length_days ?? null,
             });
@@ -2426,7 +2452,7 @@ async function removeCycle(cycleOrId) {
 async function loadSymptoms() {
   const list = document.getElementById("symptoms-list");
   try {
-    const rows = await api(`/v1/symptoms?user_key=${encodeURIComponent(deviceKey())}`);
+    const rows = await api(`/v1/symptoms`);
     document.getElementById("symptoms-count").textContent =
       rows.length ? `${rows.length}` : "";
     if (!rows.length) {
@@ -2469,7 +2495,7 @@ async function addSymptom() {
     return;
   }
   try {
-    await api(`/v1/symptoms?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+    await api(`/v1/symptoms`, "POST", {
       log_date: day,
       symptom: name,
       severity: sev === "" ? null : Number(sev),
@@ -2496,14 +2522,14 @@ async function removeSymptom(symOrId) {
     if (!ok) return;
   }
   try {
-    await api(`/v1/symptoms/${id}?user_key=${encodeURIComponent(deviceKey())}`, "DELETE");
+    await api(`/v1/symptoms/${id}`, "DELETE");
     await loadSymptoms();
     showToast(
       i18nText("ui.feedback.symptom_deleted", "تم حذف السجل."),
       "ok",
       backup
         ? async () => {
-            await api(`/v1/symptoms?user_key=${encodeURIComponent(deviceKey())}`, "POST", {
+            await api(`/v1/symptoms`, "POST", {
               log_date: backup.log_date,
               symptom: backup.symptom,
               severity: backup.severity ?? null,
@@ -2524,7 +2550,7 @@ async function refreshInsights() {
   const box = document.getElementById("insights-body");
   box.innerHTML = `<p class="muted">${i18nText("ui.tracker.insights_loading", "جارٍ التحليل…")}</p>`;
   try {
-    const data = await api(`/v1/insights?user_key=${encodeURIComponent(deviceKey())}`);
+    const data = await api(`/v1/insights`);
     box.innerHTML = "";
 
     const summary = document.createElement("p");
@@ -2644,8 +2670,8 @@ function showInsights() {
 async function exportCsvData() {
   try {
     const [cycles, symptoms] = await Promise.all([
-      api(`/v1/cycles?user_key=${encodeURIComponent(deviceKey())}`),
-      api(`/v1/symptoms?user_key=${encodeURIComponent(deviceKey())}`),
+      api(`/v1/cycles`),
+      api(`/v1/symptoms`),
     ]);
     const hStart = i18nText("csv.cycle_start", "بداية الدورة");
     const hBleed = i18nText("csv.bleeding_days", "أيام النزيف");
@@ -2681,8 +2707,8 @@ async function exportPdfReport() {
   try {
     const loc = encodeURIComponent(currentLocale());
     const ukey = encodeURIComponent(deviceKey());
-    const resp = await fetch(`${API}/v1/export/report.pdf?user_key=${ukey}&locale=${loc}`, {
-      headers: { "Accept-Language": currentLocale() },
+    const resp = await fetch(`${API}/v1/export/report.pdf?locale=${loc}`, {
+      headers: { "Accept-Language": currentLocale(), "X-User-Token": readStored(DEVICE_TOKEN_KEY) || "" },
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const blob = await resp.blob();
@@ -2705,7 +2731,7 @@ async function deleteAllData() {
   const ok = await askConfirm(i18nText("ui.feedback.confirm_delete_all", "سيُحذف كل ما سجّلتِه من دورات وأعراض. هل أنتِ متأكدة؟"));
   if (!ok) return;
   try {
-    await api(`/v1/data?user_key=${encodeURIComponent(deviceKey())}`, "DELETE");
+    await api(`/v1/data`, "DELETE");
     await refreshTracker();
     showToast(i18nText("ui.feedback.all_deleted", "تم حذف كل بياناتك."), "ok");
   } catch (e) {
@@ -2966,7 +2992,7 @@ async function restoreAuthSession() {
     }
   } else {
     try {
-      const prof = await api(`/v1/profile?user_key=${encodeURIComponent(deviceKey())}`, "GET");
+      const prof = await api(`/v1/profile`, "GET");
       if (prof && (prof.age || prof.contraception || prof.pregnancy_status)) {
         applyProfileToLocal(prof);
       }
@@ -3092,7 +3118,7 @@ async function toggleAiConsent(granted) {
   if (input) input.disabled = !state.aiConsentGranted;
   if (sendBtn) sendBtn.disabled = !state.aiConsentGranted;
   try {
-    await api(`/v1/consents?user_key=${encodeURIComponent(deviceKey())}`, "PUT", {
+    await api(`/v1/consents`, "PUT", {
       consent_type: "ai_assistant",
       granted: state.aiConsentGranted,
     });
@@ -3175,6 +3201,7 @@ async function bootApp() {
   // IndexedDB هي المصدر الأساسي: ننتظر جاهزيتها قبل أي قراءة للإعدادات
   // حتى لا يظهر للقراءة الأولى (المظهر/الموافقة/الإعدادات) مخزن أقدم.
   await storageReady();
+  try { await ensureDeviceToken(); } catch { /* ignore */ }
   state.aiConsentGranted = (readStored(AI_CONSENT_KEY) ?? "1") === "1";
   initTheme();
   checkBackupReminder();

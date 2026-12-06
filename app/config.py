@@ -154,6 +154,9 @@ class Settings:
     field_encryption_key: str = _env("FIELD_ENCRYPTION_KEY")
     # سماح معرّفات الأجهزة القديمة (anon-device-*) من query string (افتراضي OFF).
     allow_legacy_query_user_key: bool = _env("ALLOW_LEGACY_QUERY_USER_KEY", "0") in ("1", "true", "True")
+    # نافذة ترحيل هوية الجهاز: السماح بـ legacy_user_key في /v1/device/register.
+    device_migration_enabled: bool = _env("DEVICE_MIGRATION_ENABLED", "1") in ("1", "true", "True")
+    device_migration_until: str = _env("DEVICE_MIGRATION_UNTIL", "2027-01-01")
 
     # تحديد المعدّل: عدد الطلبات لكل نافذة زمنية لكل مستخدمة/جهاز
     rate_limit_requests: int = int(_env("RATE_LIMIT_REQUESTS", "30"))
@@ -168,6 +171,17 @@ class Settings:
     @property
     def cors_origins(self) -> list[str]:
         return [o.strip() for o in self.cors_allow_origins.split(",") if o.strip()]
+
+    @property
+    def device_migration_open(self) -> bool:
+        if not getattr(self, "device_migration_enabled", True):
+            return False
+        try:
+            from datetime import date
+            until = date.fromisoformat(str(self.device_migration_until).strip())
+        except Exception:
+            return bool(self.device_migration_enabled)
+        return date.today() <= until
 
     @property
     def emergency_number_is_default(self) -> bool:

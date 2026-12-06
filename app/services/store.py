@@ -1754,6 +1754,13 @@ class Store:
             ).fetchone()
             if row is not None:
                 return str(row["user_key"])
+            # claim-once: an existing anon-device-* id may be claimed by a single
+            # device token. Later claims for the same user_key are rejected.
+            existing = conn.execute(
+                "SELECT 1 FROM device_tokens WHERE user_key = ?", (ukey,)
+            ).fetchone()
+            if existing is not None:
+                raise StoreError("legacy_user_key already claimed")
             conn.execute(
                 "INSERT INTO device_tokens (token_hash, user_key, created_at) VALUES (?, ?, ?)",
                 (h, ukey, _now()),
