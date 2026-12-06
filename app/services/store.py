@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+from . import field_crypto as _field_crypto
 import json
 import sqlite3
 import threading
@@ -53,6 +54,13 @@ CREATE TABLE IF NOT EXISTS auth_sessions (
     created_at         TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_auth_sessions_user ON auth_sessions (user_id);
+
+CREATE TABLE IF NOT EXISTS device_tokens (
+    token_hash TEXT PRIMARY KEY,
+    user_key   TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_device_tokens_user ON device_tokens (user_key);
 
 CREATE TABLE IF NOT EXISTS profiles (
     user_key                     TEXT PRIMARY KEY,
@@ -282,6 +290,29 @@ def _check_user_key(value: str) -> str:
     if not 1 <= len(key) <= 128:
         raise StoreError("user_key مطلوب (من 1 إلى 128 حرفًا)")
     return key
+
+
+def _enc_text(value: Any) -> Any:
+    """تشفير حقل نصّي (أو None) قبل التخزين."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        value = str(value)
+    if value == "":
+        return None
+    return _field_crypto.encrypt(value)
+
+
+def _dec_text(value: Any) -> Any:
+    """فك تشفير حقل نصّي (أو None) بعد القراءة."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        return value
+    try:
+        return _field_crypto.decrypt(value)
+    except Exception:
+        return value
 
 
 def _account_id(user_key: str) -> int | None:
@@ -659,26 +690,26 @@ class Store:
             "user_key": str(row["user_key"]),
             "goal": str(row["goal"] or "track"),
             "age": row["age"],
-            "age_band": row["age_band"],
+            "age_band": _dec_text(row["age_band"]),
             "menarche_age": row["menarche_age"],
-            "last_period_start": row["last_period_start"],
+            "last_period_start": _dec_text(row["last_period_start"]),
             "currently_bleeding": None if row["currently_bleeding"] is None else bool(row["currently_bleeding"]),
-            "cycle_len_typical": row["cycle_len_typical"],
-            "cycle_len_variation": row["cycle_len_variation"],
+            "cycle_len_typical": _dec_text(row["cycle_len_typical"]),
+            "cycle_len_variation": _dec_text(row["cycle_len_variation"]),
             "bleeding_len_typical": row["bleeding_len_typical"],
             "country_code": str(row["country_code"] or "EG"),
-            "pregnancy_status": row["pregnancy_status"],
-            "contraception": row["contraception"],
-            "conditions": json.loads(row["diagnosed_conditions_json"] or "[]"),
-            "medications": json.loads(row["medications_json"] or "[]"),
-            "meds_affecting_bleeding": json.loads(row["meds_affecting_bleeding_json"] or "[]"),
-            "family_bleeding": row["family_bleeding"],
+            "pregnancy_status": _dec_text(row["pregnancy_status"]),
+            "contraception": _dec_text(row["contraception"]),
+            "conditions": json.loads(_dec_text(row["diagnosed_conditions_json"]) or "[]"),
+            "medications": json.loads(_dec_text(row["medications_json"]) or "[]"),
+            "meds_affecting_bleeding": json.loads(_dec_text(row["meds_affecting_bleeding_json"]) or "[]"),
+            "family_bleeding": _dec_text(row["family_bleeding"]),
             "typical_cycle_days": row["typical_cycle_days"],
             "typical_bleeding_days": row["typical_bleeding_days"],
             "show_sensitive_questions": bool(row["show_sensitive_questions"]),
             "enable_lifestyle_questions": bool(row["enable_lifestyle_questions"]),
-            "answered": json.loads(row["answered_json"] or "[]"),
-            "skipped": json.loads(row["skipped_json"] or "[]"),
+            "answered": json.loads(_dec_text(row["answered_json"]) or "[]"),
+            "skipped": json.loads(_dec_text(row["skipped_json"]) or "[]"),
             "onboarding_completed": bool(row["onboarding_completed"]),
             "updated_at": row["updated_at"],
         }
@@ -821,26 +852,26 @@ class Store:
                     user_id,
                     goal,
                     age,
-                    age_band,
+                    _enc_text(age_band),
                     menarche_age,
-                    last_period_start,
+                    _enc_text(last_period_start),
                     currently_bleeding,
-                    cycle_len_typical,
-                    cycle_len_variation,
+                    _enc_text(cycle_len_typical),
+                    _enc_text(cycle_len_variation),
                     bleeding_len_typical,
                     country_code,
-                    pregnancy_status,
-                    contraception,
-                    json.dumps(conditions, ensure_ascii=False),
-                    json.dumps(medications, ensure_ascii=False),
-                    json.dumps(meds_affecting, ensure_ascii=False),
-                    family_bleeding,
+                    _enc_text(pregnancy_status),
+                    _enc_text(contraception),
+                    _enc_text(json.dumps(conditions, ensure_ascii=False)),
+                    _enc_text(json.dumps(medications, ensure_ascii=False)),
+                    _enc_text(json.dumps(meds_affecting, ensure_ascii=False)),
+                    _enc_text(family_bleeding),
                     typical_cycle,
                     typical_bleed,
                     show_sensitive,
                     enable_lifestyle,
-                    json.dumps(answered, ensure_ascii=False),
-                    json.dumps(skipped, ensure_ascii=False),
+                    _enc_text(json.dumps(answered, ensure_ascii=False)),
+                    _enc_text(json.dumps(skipped, ensure_ascii=False)),
                     onboarding_done,
                     now,
                 ),
@@ -1257,7 +1288,10 @@ class Store:
             ("note", 500),
         ):
             if str_col in data:
-                normalized[str_col] = str(data[str_col] or "").strip()[:max_len] or None
+                _v = str(data[str_col] or "").strip()[:max_len] or None
+                if _v is not None and str_col in ("medications", "note"):
+                    _v = _enc_text(_v)
+                normalized[str_col] = _v
         if "bbt" in data:
             normalized["bbt"] = None if data["bbt"] is None else float(data["bbt"])
         if "sleep_hours" in data:
@@ -1299,8 +1333,8 @@ class Store:
                 ] + list(normalized.keys())
                 vals = [
                     log_uuid, ukey, day,
-                    json.dumps(answered, ensure_ascii=False),
-                    json.dumps(skipped, ensure_ascii=False),
+                    _enc_text(json.dumps(answered, ensure_ascii=False)),
+                    _enc_text(json.dumps(skipped, ensure_ascii=False)),
                     json.dumps(field_ts, ensure_ascii=False),
                     now, now, None,
                     str(data.get("client_id") or "")[:64] or None,
@@ -1314,9 +1348,9 @@ class Store:
                 daily_log_id = int(cur.lastrowid)
             else:
                 daily_log_id = int(existing["id"])
-                existing_ts: dict[str, str] = json.loads(existing["field_timestamps_json"] or "{}")
-                existing_answered: list[str] = json.loads(existing["answered_json"] or "[]")
-                existing_skipped: list[str] = json.loads(existing["skipped_json"] or "[]")
+                existing_ts: dict[str, str] = json.loads(_dec_text(existing["field_timestamps_json"]) or "{}")
+                existing_answered: list[str] = json.loads(_dec_text(existing["answered_json"]) or "[]")
+                existing_skipped: list[str] = json.loads(_dec_text(existing["skipped_json"]) or "[]")
 
                 updates: dict[str, Any] = {"deleted_at": None, "updated_at": now}
                 if data.get("client_id"):
@@ -1371,6 +1405,8 @@ class Store:
                         sym_id = str(sym_item.get("symptom_id") or sym_item.get("symptom") or "").strip()[:80]
                         sev = _check_severity(sym_item.get("severity"))
                         s_note = str(sym_item.get("note") or "").strip()[:500] or None
+                        if s_note is not None:
+                            s_note = _enc_text(s_note)
                     else:
                         continue
                     if not sym_id:
@@ -1436,7 +1472,7 @@ class Store:
             "pain_score": row["pain_score"],
             "pain_blocks_life": _b(row["pain_blocks_life"]),
             "mood": row["mood"],
-            "mood_tags": json.loads(row["mood_tags_json"] or "[]"),
+            "mood_tags": json.loads(_dec_text(row["mood_tags_json"]) or "[]"),
             "energy": row["energy"],
             "pad_count": row["pad_count"],
             "soak_hourly": _b(row["soak_hourly"]),
@@ -1456,13 +1492,13 @@ class Store:
             "water_ml": row["water_ml"],
             "exercise": row["exercise"],
             "stress": row["stress"],
-            "medications": row["medications"],
-            "note": row["note"],
-            "flags": json.loads(row["flags_json"] or "[]"),
-            "answered": json.loads(row["answered_json"] or "[]"),
-            "skipped": json.loads(row["skipped_json"] or "[]"),
-            "field_timestamps": json.loads(row["field_timestamps_json"] or "{}"),
-            "symptoms": [dict(s) for s in (sym_rows or [])],
+            "medications": _dec_text(row["medications"]),
+            "note": _dec_text(row["note"]),
+            "flags": json.loads(_dec_text(row["flags_json"]) or "[]"),
+            "answered": json.loads(_dec_text(row["answered_json"]) or "[]"),
+            "skipped": json.loads(_dec_text(row["skipped_json"]) or "[]"),
+            "field_timestamps": json.loads(_dec_text(row["field_timestamps_json"]) or "{}"),
+            "symptoms": [{**dict(s), "note": _dec_text(dict(s).get("note"))} for s in (sym_rows or [])],
             "client_id": row["client_id"],
             "source": row["source"],
             "created_at": row["created_at"],
@@ -1604,7 +1640,7 @@ class Store:
                 conn.execute(
                     "INSERT INTO symptoms (user_key, log_date, symptom, severity, note, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?)",
-                    (ukey, today_iso, s["symptom"], s["severity"], s["note"], _now()),
+                    (ukey, today_iso, s["symptom"], s["severity"], _enc_text(s["note"]), _now()),
                 )
                 copied_symptoms += 1
 
@@ -1684,7 +1720,7 @@ class Store:
             cur = conn.execute(
                 "INSERT INTO symptoms (user_key, log_date, symptom, severity, note, created_at)"
                 " VALUES (?, ?, ?, ?, ?, ?)",
-                (user_key, day, text, sev, clean_note, _now()),
+                (user_key, day, text, sev, _enc_text(clean_note), _now()),
             )
             row_id = cur.lastrowid
         return {"id": row_id, "log_date": day, "symptom": text,
@@ -1701,7 +1737,40 @@ class Store:
         params.append(max(0, offset))
         with self._connect() as conn:
             rows = conn.execute(query, params).fetchall()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        for r in out:
+            r["note"] = _dec_text(r.get("note"))
+        return out
+
+    def register_device_token(self, token_hash: str, user_key: str) -> str:
+        """تسجيل رمز جهاز (تجزئة SHA-256) → user_key. يُرجع user_key (موجود أو جديد)."""
+        h = (token_hash or "").strip()
+        ukey = _check_user_key(user_key)
+        if not h:
+            raise StoreError("token_hash مطلوب")
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_key FROM device_tokens WHERE token_hash = ?", (h,)
+            ).fetchone()
+            if row is not None:
+                return str(row["user_key"])
+            conn.execute(
+                "INSERT INTO device_tokens (token_hash, user_key, created_at) VALUES (?, ?, ?)",
+                (h, ukey, _now()),
+            )
+        return ukey
+
+    def resolve_device_token(self, token: str) -> str | None:
+        """إرجاع user_key لرمز جهاز، أو None إن لم يُسجَّل."""
+        if not token:
+            return None
+        import hashlib
+        h = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT user_key FROM device_tokens WHERE token_hash = ?", (h,)
+            ).fetchone()
+        return str(row["user_key"]) if row is not None else None
 
     def delete_symptom(self, user_key: str, symptom_id: int) -> bool:
         with self._connect() as conn:

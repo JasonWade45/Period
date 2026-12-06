@@ -44,10 +44,13 @@ def _key_bytes(key: str | None = None) -> bytes | None:
 
 
 def encrypt(plaintext: str, key: str | None = None) -> str:
-    """تشفير نص. يُرجع 'v1:<nonce>:<ciphertext>' (base64url)."""
+    """تشفير نص. يُرجع 'v1:<nonce>:<ciphertext>' (base64url).
+
+    المفتاح إلزامي: لا توجد قيمة افتراضية، ولا «وضع تطوير» صامت.
+    """
     kb = _key_bytes(key)
     if kb is None:
-        return plaintext
+        raise RuntimeError("FIELD_ENCRYPTION_KEY is required to encrypt stored values")
     aes = AESGCM(kb)
     nonce = os.urandom(12)
     ct = aes.encrypt(nonce, plaintext.encode("utf-8"), None)
@@ -60,7 +63,7 @@ def decrypt(ciphertext: str, key: str | None = None) -> str:
         return ciphertext
     kb = _key_bytes(key)
     if kb is None:
-        raise RuntimeError("FIELD_ENCRYPTION_KEY required to decrypt stored value")
+        raise RuntimeError("FIELD_ENCRYPTION_KEY is required to decrypt stored values")
     parts = ciphertext[len(_PREFIX):].split(":")
     if len(parts) != 2:
         raise ValueError("malformed ciphertext")

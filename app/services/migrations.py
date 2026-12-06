@@ -54,9 +54,48 @@ def _legacy_column_upgrade(conn: sqlite3.Connection) -> None:
     Store._ensure_migrated(conn)
 
 
+def _encrypt_existing_rows(conn: sqlite3.Connection) -> None:
+    """ترحيل v3: تشفير الصفوف الموجودة (at rest) بمفتاح FIELD_ENCRYPTION_KEY."""
+    from . import field_crypto as fc
+
+    if conn.row_factory is None:
+        conn.row_factory = sqlite3.Row
+
+    tables_cols = {
+        "profiles": ["age_band", "last_period_start", "cycle_len_typical",
+                    "cycle_len_variation", "pregnancy_status", "contraception",
+                    "diagnosed_conditions_json", "medications_json",
+                    "meds_affecting_bleeding_json", "family_bleeding",
+                    "answered_json", "skipped_json"],
+        "daily_logs": ["medications", "note"],
+        "symptom_logs": ["note"],
+        "symptoms": ["note"],
+    }
+    for table, cols in tables_cols.items():
+        try:
+            rows = conn.execute(
+                f"SELECT id, {', '.join(cols)} FROM {table}"
+            ).fetchall()
+        except sqlite3.OperationalError:
+            continue
+        for r in rows:
+            updates: dict = {}
+            for c in cols:
+                v = r[c]
+                if isinstance(v, str) and v and not fc.is_encrypted(v):
+                    updates[c] = fc.encrypt(v)
+            if updates:
+                set_clause = ", ".join(f"{c} = ?" for c in updates)
+                conn.execute(
+                    f"UPDATE {table} SET {set_clause} WHERE id = ?",
+                    [*updates.values(), r["id"]],
+                )
+
+
 MIGRATIONS: tuple[Migration, ...] = (
     Migration(1, "baseline_schema", _baseline_schema),
     Migration(2, "legacy_column_upgrade", _legacy_column_upgrade),
+    Migration(3, "encrypt_existing_rows", _encrypt_existing_rows),
 )
 
 
