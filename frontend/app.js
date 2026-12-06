@@ -1431,6 +1431,9 @@ async function loadPrediction() {
     const pred = await api(`/v1/predictions?user_key=${encodeURIComponent(deviceKey())}`);
     state.predictionWindow = pred;
     if ((pred.status !== "ok" && pred.status !== "predicted") || !pred.window_start || !pred.window_end) {
+      if (pred.status === "disabled_pregnancy") {
+        insuffEl.textContent = i18nText("ui.tracker.prediction_disabled_pregnancy", "أنتِ في وضع الحمل: التنبؤ بنطاق الدورة مُعطَّل.");
+      }
       insuffEl.hidden = false;
       detailsEl.hidden = true;
       if (badgeEl) badgeEl.hidden = true;
@@ -3291,3 +3294,10 @@ document.addEventListener("keydown", (e) => {
 
 scrollBottom();
 
+
+/* Feature flag: doctor booking card (default OFF). */
+const DOCTOR_BOOKING_ENABLED = false;
+if (DOCTOR_BOOKING_ENABLED) {
+  const c = document.getElementById("doctor-coming-soon-card");
+  if (c) c.hidden = false;
+}

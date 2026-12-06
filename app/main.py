@@ -316,15 +316,26 @@ def _extract_bearer_claims(request: Request | None) -> TokenClaims | None:
 
 
 def _resolve_user_key(user_key: str | None = None, request: Request | None = None) -> str:
-    """يحدد معرّف التخزين الفعلي: حساب موثّق بـ Bearer token أو معرّف جهاز محلي.
+    """يحدد معرّف التخزين الفعلي: حساب موثّق بـ Bearer token أو رمز جهاز.
 
-    `user_key` القادم من العميل مقبول لمعرّفات الأجهزة المحلية فقط. أما الصيغة
-    `user:<id>` فهي معرّف حساب حقيقي (IDOR): كتابتها في الاستعلام تكفي لقراءة
-    بيانات أي حساب، لذا تُرفض بلا توكن صالح.
+    `user_key` من query string مقبول فقط إن فُعِّل ALLOW_LEGACY_QUERY_USER_KEY
+    (افتراضي OFF). رمز الجهاز يُرسل عبر X-User-Token (أو Authorization).
     """
     claims = _extract_bearer_claims(request)
     if claims is not None:
         return claims.user_key
+    # رمز جهاز من الترويسة (لا يظهر في URL/سجلات).
+    token = None
+    if request is not None:
+        token = request.headers.get("x-user-token") or request.headers.get("X-User-Token")
+        if not token:
+            auth = request.headers.get("authorization") or ""
+            if auth.lower().startswith("bearer "):
+                token = auth.split(" ", 1)[1].strip()
+    if token:
+        resolved = _store.resolve_device_token(token)
+        if resolved:
+            return resolved
     clean = (user_key or "").strip()
     if not clean:
         raise HTTPException(status_code=422, detail="user_key or Bearer token is required")
@@ -333,6 +344,9 @@ def _resolve_user_key(user_key: str | None = None, request: Request | None = Non
             status_code=401,
             detail="account_scoped_user_key_requires_bearer_token",
         )
+    # سلوك قديم (معرّفات anon-device-*) — خلف علم، افتراضي OFF.
+    if not getattr(settings, "allow_legacy_query_user_key", False):
+        raise HTTPException(status_code=401, detail="device_token_required")
     return clean
 
 
@@ -1231,6 +1245,24 @@ def delete_account(request: Request) -> dict[str, Any]:
     return summary
 
 
+@app.post("/v1/device/register", dependencies=[Depends(api_key_header)])
+def register_device_token(body: dict[str, Any] | None = None, request: Request = None) -> dict[str, Any]:
+    """تسجيل رمز جهاز (تجزئته SHA-256) — لا يُخزَّن الرمز الأصلي."""
+    import hashlib
+    body = body or {}
+    token = str(body.get("token") or "").strip()
+    if not token:
+        raise HTTPException(status_code=422, detail="token_required")
+    legacy = str(body.get("legacy_user_key") or "").strip() or None
+    user_key = legacy if (legacy and not is_account_scoped_user_key(legacy)) else None
+    if user_key is None:
+        h = hashlib.sha256(token.encode("utf-8")).hexdigest()
+        user_key = f"device:{h[:16]}"
+    h = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    resolved = _store.register_device_token(h, user_key)
+    return {"user_key": resolved, "token_hash": h}
+
+
 @app.get("/v1/insights", response_model=InsightsResponse, dependencies=[Depends(api_key_header)])
 def insights(user_key: str | None = None, request: Request = None) -> InsightsResponse:  # type: ignore[assignment]
     """«الرؤى الطبية» محليًا بلا موديل: نتائج محرك القواعد + شرحها.
@@ -1281,6 +1313,20 @@ def insights(user_key: str | None = None, request: Request = None) -> InsightsRe
 @app.get("/v1/predictions", dependencies=[Depends(api_key_header)])
 def get_predictions(user_key: str | None = None, request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
     ukey = _resolve_user_key(user_key, request)
+    profile = _store.get_profile(ukey)
+    if str(profile.get("goal") or "").strip().lower() == "pregnant":
+        return {
+            "status": "disabled_pregnancy",
+            "confidence": "none",
+            "window_start": None,
+            "window_end": None,
+            "fertile_window_start": None,
+            "fertile_window_end": None,
+            "ovulation_window_start": None,
+            "ovulation_window_end": None,
+            "basis": {"cycles_recorded": 0, "valid_gaps_count": 0},
+            "contraception_Run_warning": True,
+        }
     cycles = _store.list_cycles(ukey, limit=24)
     return predict_next_cycle_window(cycles).to_dict()
 

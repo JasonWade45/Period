@@ -18,6 +18,16 @@
 
   let dbPromise = null;
   const memory = new Map();
+  // مفاتيح حساسة (بيانات صحية) — تبقى في IndexedDB فقط، لا تُنسخ إلى localStorage.
+  const SENSITIVE_KEYS = new Set([
+    "cyclecare_offline_daily_logs_v1",
+    "cyclecare_chat_history_v1",
+  ]);
+  function isSensitiveKey(key) {
+    if (SENSITIVE_KEYS.has(key)) return true;
+    const k = String(key || "").toLowerCase();
+    return k.includes("daily_log") || k.includes("offline") || k.includes("health");
+  }
   // كتابات/حذوف حدثت قبل انتهاء التحميل: key -> string | null (null = حذف)
   const pendingOps = new Map();
   let hydrated = false;
@@ -112,8 +122,20 @@
     fromDb.forEach((value, key) => {
       if (pendingOps.has(key)) return; // كُتب أحدث قيمة أثناء التحميل
       memory.set(key, value);
-      try { localStorage.setItem(key, value); } catch { /* ignore */ }
+      if (!isSensitiveKey(key)) {
+        try { localStorage.setItem(key, value); } catch { /* ignore */ }
+      }
     });
+
+    // تنظيف: إزالة أي بيانات صحية مُنسَخة مسبقًا في localStorage.
+    try {
+      const toRemove = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && isSensitiveKey(k)) toRemove.push(k);
+      }
+      toRemove.forEach((k) => { try { localStorage.removeItem(k); } catch { /* ignore */ } });
+    } catch { /* ignore */ }
 
     migrated.forEach((value, key) => {
       if (memory.has(key)) return;
@@ -162,7 +184,9 @@
     async set(key, value) {
       const raw = value == null ? null : String(value);
       memory.set(key, raw);
-      try { localStorage.setItem(key, raw); } catch { /* ignore */ }
+      if (!isSensitiveKey(key)) {
+        try { localStorage.setItem(key, raw); } catch { /* ignore */ }
+      }
       if (!hydrated) {
         pendingOps.set(key, raw); // يُطبَّق مع نهاية التحميل
         return;
@@ -171,7 +195,9 @@
     },
     async remove(key) {
       memory.delete(key);
-      try { localStorage.removeItem(key); } catch { /* ignore */ }
+      if (!isSensitiveKey(key)) {
+        try { localStorage.removeItem(key); } catch { /* ignore */ }
+      }
       if (!hydrated) {
         pendingOps.set(key, null);
         return;

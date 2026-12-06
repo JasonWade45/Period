@@ -262,6 +262,7 @@
       "undo_restored": "Record restored successfully.",
       "prediction_heading": "Next Predicted Window (Estimated Range)",
       "prediction_insufficient": "Insufficient data for prediction — log at least 3 cycles to calculate your next range.",
+      "prediction_disabled_pregnancy": "You are in pregnant mode: cycle prediction is disabled. Keep following your care (this prediction is an estimate, not a contraceptive method).",
       "prediction_window_label": "Next cycle expected between",
       "prediction_basis_label": "Basis:",
       "prediction_confidence_high": "Confidence: High",

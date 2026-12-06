@@ -8,6 +8,10 @@ import pytest
 # AUTH_SECRET إلزامي في التطبيق (بلا مفتاح افتراضي). الاختبارات تضبط مفتاحًا
 # خاصًا بها قبل استيراد app حتى تعمل مسارات التسجيل والتوكنات.
 os.environ.setdefault("AUTH_SECRET", "test-only-auth-secret-do-not-use-in-production-0123456789")
+os.environ.setdefault("ALLOW_LEGACY_QUERY_USER_KEY", "1")
+# مفتاح تشفير الأعمدة إلزامي (بلا قيمة افتراضية). اختبارات تستخدم مفتاحًا
+# ثابتًا (32 بايت) لفك/تشفير القيم في قاعدة البيانات المؤقتة.
+os.environ.setdefault("FIELD_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 
 import app.main as main
 from app.services.security import limiter

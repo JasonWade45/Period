@@ -152,6 +152,8 @@ class Settings:
     api_key: str = _env("API_KEY")
     # تشفير الأعمدة (at rest): مفتاح AES-256 (base64 أو hex 32 بايت).
     field_encryption_key: str = _env("FIELD_ENCRYPTION_KEY")
+    # سماح معرّفات الأجهزة القديمة (anon-device-*) من query string (افتراضي OFF).
+    allow_legacy_query_user_key: bool = _env("ALLOW_LEGACY_QUERY_USER_KEY", "0") in ("1", "true", "True")
 
     # تحديد المعدّل: عدد الطلبات لكل نافذة زمنية لكل مستخدمة/جهاز
     rate_limit_requests: int = int(_env("RATE_LIMIT_REQUESTS", "30"))

@@ -262,6 +262,7 @@
       "undo_restored": "تمت استعادة السجل بنجاح.",
       "prediction_heading": "نافذة التوقع القادمة (نطاق تقديري)",
       "prediction_insufficient": "بيانات غير كافية للتوقع بعد — سجّلي 3 دورات على الأقل لحساب نطاق الدورة القادمة.",
+      "prediction_disabled_pregnancy": "أنتِ في وضع الحمل: التنبؤ بنطاق الدورة مُعطَّل. تابعي الرعاية (هذا التنبؤ تقويمي وليس وسيلة لمنع الحمل).",
       "prediction_window_label": "الدورة القادمة متوقعة بين",
       "prediction_basis_label": "السبب:",
       "prediction_confidence_high": "درجة الثقة: عالية",
