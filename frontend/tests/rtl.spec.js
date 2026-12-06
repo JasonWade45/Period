@@ -1,27 +1,23 @@
 /**
  * اختبار لقطات RTL — يُشغَّل بمتصفح حقيقي:
  *
- *   cd frontend && npm i && npx playwright install chromium
+ *   cd frontend && npm ci && npx playwright install chromium
  *   npx playwright test tests/rtl.spec.js
  *
  * إن تغيّرت الواجهة عن قصد وأردت تحديث اللقطات المرجعية:
  *   npm run test:e2e:update
  *
+ * البيانات ثابتة عبر `tests/fixtures.js` (اعتراض /v1/** + ساعة ثابتة)، فالنتائج
+ * نفسها على Windows محليًا وعلى Linux في CI.
+ *
  * يغطي: اتجاه الصفحة، موضع الفقاعات، عزل رقم الطوارئ، عدم انعكاس الأيقونات
  * غير الاتجاهية، والتباعد العمودي للنص العربي.
  */
 const { test, expect } = require("@playwright/test");
-
-const BASE = process.env.BASE_URL || "http://127.0.0.1:8113";
+const { openApp } = require("./fixtures");
 
 test.beforeEach(async ({ page }) => {
-  // لقطات مستقرة: نُطفئ الحركة (prefers-reduced-motion) وننتظر اكتمال
-  // الإقلاع (html.app-ready) قبل أي قياس أو لقطة كاملة للصفحة.
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto(BASE, { waitUntil: "networkidle" });
-  await page.waitForSelector("html.app-ready", { timeout: 15000 });
-  // انتظار تحميل الخطوط قبل أي لقطة، وإلا اختلفت القياسات بين تشغيلين.
-  await page.evaluate(() => document.fonts.ready);
+  await openApp(page);
 });
 
 test("العربية افتراضيًا واتجاه الصفحة RTL", async ({ page }) => {
