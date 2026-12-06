@@ -33,3 +33,7 @@ node_modules/
 
 # تقارير التقييم (ناتجة عن تشغيل محلي)
 eval/reports/
+
+# Playwright
+frontend/test-results/
+frontend/playwright-report/

@@ -1,13 +1,11 @@
 /**
  * اختبار لقطات RTL — يُشغَّل بمتصفح حقيقي:
  *
- *   npm i -D @playwright/test && npx playwright install chromium
- *   npx playwright test frontend/tests/rtl.spec.js
+ *   cd frontend && npm i && npx playwright install chromium
+ *   npx playwright test tests/rtl.spec.js
  *
- * لماذا غير مشغَّل في بيئة التطوير هنا: تنزيل متصفح Chromium يحتاج شبكة إلى
- * CDN الخاص بـPlaywright، وهي محجوبة في هذه البيئة (مثل huggingface وapi.groq).
- * لذلك كُتب الاختبار جاهزًا للتشغيل في CI، وأُضيف له فحص ساكن
- * (`tools/check_rtl.py`) يغطي ما يمكن التحقق منه بلا متصفح.
+ * إن تغيّرت الواجهة عن قصد وأردت تحديث اللقطات المرجعية:
+ *   npm run test:e2e:update
  *
  * يغطي: اتجاه الصفحة، موضع الفقاعات، عزل رقم الطوارئ، عدم انعكاس الأيقونات
  * غير الاتجاهية، والتباعد العمودي للنص العربي.
@@ -17,7 +15,13 @@ const { test, expect } = require("@playwright/test");
 const BASE = process.env.BASE_URL || "http://127.0.0.1:8113";
 
 test.beforeEach(async ({ page }) => {
+  // لقطات مستقرة: نُطفئ الحركة (prefers-reduced-motion) وننتظر اكتمال
+  // الإقلاع (html.app-ready) قبل أي قياس أو لقطة كاملة للصفحة.
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(BASE, { waitUntil: "networkidle" });
+  await page.waitForSelector("html.app-ready", { timeout: 15000 });
+  // انتظار تحميل الخطوط قبل أي لقطة، وإلا اختلفت القياسات بين تشغيلين.
+  await page.evaluate(() => document.fonts.ready);
 });
 
 test("العربية افتراضيًا واتجاه الصفحة RTL", async ({ page }) => {
@@ -26,14 +30,16 @@ test("العربية افتراضيًا واتجاه الصفحة RTL", async ({
 });
 
 test("لقطة كاملة للواجهة العربية", async ({ page }) => {
-  await expect(page).toHaveScreenshot("home-ar.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("home-ar.png", { fullPage: true, timeout: 15000 });
 });
 
 test("تبديل اللغة يغيّر الاتجاه والنصوص", async ({ page }) => {
+  // زر اللغة أصبح داخل قائمة الهيدر (top-menu)، فنفتحها أولًا.
+  await page.click("#menu-btn");
   await page.click("#lang-btn");
   await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
   await expect(page.locator("#mode-chat")).toHaveText("Chat");
-  await expect(page).toHaveScreenshot("home-en.png", { fullPage: true });
+  await expect(page).toHaveScreenshot("home-en.png", { fullPage: true, timeout: 15000 });
 });
 
 test("لقطة رسالة طوارئ: الرقم لا ينعكس", async ({ page }) => {

@@ -78,9 +78,10 @@ jobs:
           node-version: "20"
 
       - name: Install Playwright
+        working-directory: frontend
         run: |
-          npm init -y >/dev/null 2>&1 || true
-          npm install --no-save @playwright/test
+          # package-lock.json يثبّت @playwright/test و@axe-core/playwright
+          npm ci
           npx playwright install --with-deps chromium
 
       - name: Serve the frontend
@@ -93,7 +94,10 @@ jobs:
           echo "frontend server did not start"; cat /tmp/http.log; exit 1
 
       - name: Run Playwright suite
-        run: npx playwright test frontend/tests
+        working-directory: frontend
+        env:
+          BASE_URL: http://127.0.0.1:8000
+        run: npx playwright test
 
   dependencies:
     name: Dependency vulnerability scan

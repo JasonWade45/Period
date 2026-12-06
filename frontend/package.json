@@ -1,0 +1,13 @@
+{
+  "name": "cyclecare-frontend",
+  "private": true,
+  "description": "Browser tests (RTL + accessibility) for the CycleCare web app",
+  "scripts": {
+    "test:e2e": "playwright test tests/rtl.spec.js tests/axe.spec.js",
+    "test:e2e:update": "playwright test tests/rtl.spec.js --update-snapshots"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "^1.65.2"
+  }
+}

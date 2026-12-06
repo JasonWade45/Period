@@ -2805,10 +2805,10 @@ html.app-ready .landing-wrapper {
   --coral-dark: #A83E38;
   --coral-contrast: #FFFFFF;
   --rose: #c98d88;
-  --rose-dark: #b57a75;
+  --rose-dark: #96564f;
   --rose-soft: #f5e9e6;
   --rose-glow: rgba(201, 141, 136, 0.14);
-  --violet: #8fa8a0;
+  --violet: #4a6b61;
   --violet-soft: #e9f0ec;
   --violet-glow: rgba(143, 168, 160, 0.14);
 
@@ -2830,7 +2830,7 @@ html.app-ready .landing-wrapper {
   --line: #E9E0D5;
   --ink: #2C2723;
   --ink-soft: #665E56;
-  --danger: #c96a6a;
+  --danger: #a44646;
   --danger-soft: #f8eaea;
   --ok: #7ca98a;
   --ok-soft: #eaf2ec;

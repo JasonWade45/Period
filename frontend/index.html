@@ -8,8 +8,8 @@
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#e0507a">
-  <link rel="stylesheet" href="style.css?v=20261206l">
-  <link rel="stylesheet" href="rtl.css?v=20261206l">
+  <link rel="stylesheet" href="style.css?v=20261206m">
+  <link rel="stylesheet" href="rtl.css?v=20261206m">
 </head>
 <body>
   <a class="skip-link" href="#chat" data-i18n="ui.skip_to_content">تخطّي إلى المحتوى</a>
@@ -227,22 +227,22 @@
 
         <div class="phases-explorer">
           <div class="phases-tabs" role="tablist">
-            <button type="button" class="phase-btn active" id="pbtn-1">
+            <button type="button" class="phase-btn active" id="pbtn-1" role="tab" aria-selected="true" aria-controls="ppanel-1">
               <span class="phase-dot p1"></span>
               <strong data-i18n="ui.landing.phase_1_name">1. المرحلة الحيضية</strong>
               <small data-i18n="ui.landing.phase_1_days">الأيام 1 – 7 تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-2">
+            <button type="button" class="phase-btn" id="pbtn-2" role="tab" aria-selected="false" aria-controls="ppanel-2">
               <span class="phase-dot p2"></span>
               <strong data-i18n="ui.landing.phase_2_name">2. المرحلة الجريبية</strong>
               <small data-i18n="ui.landing.phase_2_days">الأيام 1 – 13 تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-3">
+            <button type="button" class="phase-btn" id="pbtn-3" role="tab" aria-selected="false" aria-controls="ppanel-3">
               <span class="phase-dot p3"></span>
               <strong data-i18n="ui.landing.phase_3_name">3. مرحلة التبويض</strong>
               <small data-i18n="ui.landing.phase_3_days">منتصف الدورة تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-4">
+            <button type="button" class="phase-btn" id="pbtn-4" role="tab" aria-selected="false" aria-controls="ppanel-4">
               <span class="phase-dot p4"></span>
               <strong data-i18n="ui.landing.phase_4_name">4. المرحلة الأصفرية</strong>
               <small data-i18n="ui.landing.phase_4_days">ما بعد التبويض حتى الدورة التالية</small>
@@ -250,22 +250,22 @@
           </div>
 
           <div class="phase-detail-card" id="phase-detail-card">
-            <div class="phase-panel" id="ppanel-1">
+            <div class="phase-panel" id="ppanel-1" role="tabpanel" aria-labelledby="pbtn-1">
               <span class="phase-tag" data-i18n="ui.landing.phase_1_days">الأيام 1 – 7 تقريبًا</span>
               <h3 data-i18n="ui.landing.phase_1_name">1. المرحلة الحيضية</h3>
               <p data-i18n="ui.landing.phase_1_desc">تبدأ من أول يوم نزيف فعلي، وفيها تنزل بطانة الرحم. يختلف طول النزيف المعتاد بين النساء وغالبًا يستمر حتى 7 أيام.</p>
             </div>
-            <div class="phase-panel" id="ppanel-2" hidden>
+            <div class="phase-panel" id="ppanel-2" role="tabpanel" aria-labelledby="pbtn-2" hidden>
               <span class="phase-tag" data-i18n="ui.landing.phase_2_days">الأيام 1 – 13 تقريبًا</span>
               <h3 data-i18n="ui.landing.phase_2_name">2. المرحلة الجريبية</h3>
               <p data-i18n="ui.landing.phase_2_desc">تمتد من بداية الدورة حتى التبويض، وفيها تنضج البويضة ويرتفع هرمون الإستروجين تدريجيًا لتجديد بطانة الرحم.</p>
             </div>
-            <div class="phase-panel" id="ppanel-3" hidden>
+            <div class="phase-panel" id="ppanel-3" role="tabpanel" aria-labelledby="pbtn-3" hidden>
               <span class="phase-tag" data-i18n="ui.landing.phase_3_days">منتصف الدورة تقريبًا</span>
               <h3 data-i18n="ui.landing.phase_3_name">3. مرحلة التبويض</h3>
               <p data-i18n="ui.landing.phase_3_desc">تخرج البويضة الناضجة في منتصف الدورة تقريبًا. توقيت التبويض يختلف من دورة لأخرى ولا يُضمن بالحساب التقويمي وحده.</p>
             </div>
-            <div class="phase-panel" id="ppanel-4" hidden>
+            <div class="phase-panel" id="ppanel-4" role="tabpanel" aria-labelledby="pbtn-4" hidden>
               <span class="phase-tag" data-i18n="ui.landing.phase_4_days">ما بعد التبويض حتى الدورة التالية</span>
               <h3 data-i18n="ui.landing.phase_4_name">4. المرحلة الأصفرية</h3>
               <p data-i18n="ui.landing.phase_4_desc">يرتفع فيها هرمون البروجسترون، وقد تظهر في الأسبوع أو الأسبوعين قبل الدورة أعراض ما قبل الدورة ثم تخف بعد بدايتها.</p>
@@ -994,9 +994,9 @@
     </div>
   </div>
 
-  <script src="i18n.js?v=20261206l"></script>
-  <script src="storage.js?v=20261206l"></script>
-  <script src="app.js?v=20261206l"></script>
-  <script src="app.voice.js?v=20261206l"></script>
+  <script src="i18n.js?v=20261206m"></script>
+  <script src="storage.js?v=20261206m"></script>
+  <script src="app.js?v=20261206m"></script>
+  <script src="app.voice.js?v=20261206m"></script>
 </body>
 </html>

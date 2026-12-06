@@ -510,7 +510,10 @@ function selectCyclePhase(phaseNum) {
   [1, 2, 3, 4].forEach((n) => {
     const btn = document.getElementById(`pbtn-${n}`);
     const panel = document.getElementById(`ppanel-${n}`);
-    if (btn) btn.classList.toggle("active", n === phaseNum);
+    if (btn) {
+      btn.classList.toggle("active", n === phaseNum);
+      btn.setAttribute("aria-selected", String(n === phaseNum));
+    }
     if (panel) panel.hidden = n !== phaseNum;
   });
 }
