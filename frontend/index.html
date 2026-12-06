@@ -8,7 +8,7 @@
   <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#e0507a">
-  <link rel="stylesheet" href="style.css?v=20261206m">
+  <link rel="stylesheet" href="style.css?v=20261206n">
   <link rel="stylesheet" href="rtl.css?v=20261206m">
 </head>
 <body>
@@ -465,6 +465,7 @@
                       data-i18n="ui.today_screen.autosaved_badge">تم الحفظ تلقائيًا ✓</span>
               </div>
               <label class="today-date-picker-label">
+                <span class="visually-hidden" data-i18n="ui.today_screen.log_date_label">تاريخ سجل اليوم</span>
                 <input type="date" id="today-log-date">
               </label>
             </div>
@@ -475,7 +476,8 @@
                 <span id="today-progress-label">سجّلتِ 0 من 5 أسئلة أساسية اليوم</span>
                 <span class="badge-pill" id="today-cycle-status-pill" data-i18n="ui.today_screen.calendar_legend_unlogged">لم تُسجَّل</span>
               </div>
-              <div class="today-progress-bar" role="progressbar" aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
+              <div class="today-progress-bar" role="progressbar" aria-labelledby="today-progress-label"
+                   aria-valuemin="0" aria-valuemax="5" aria-valuenow="0">
                 <div class="today-progress-fill" id="today-progress-fill" style="width: 0%"></div>
               </div>
               <p class="why-inline-note" id="today-prev-cycle-banner" hidden></p>

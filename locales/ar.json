@@ -478,6 +478,7 @@
     "today_screen": {
       "title": "سجل النهارده السريع (في أقل من 10 ثوانٍ)",
       "progress_label": "سجّلتِ {answered} من 5 أسئلة أساسية اليوم",
+      "log_date_label": "تاريخ سجل اليوم",
       "skip_btn": "تخطّي",
       "skipped_badge": "تم التخطّي (لا يُحسب كنفي)",
       "more_details_toggle": "زيادة تفاصيل اليوم (حسب حالتكِ)",

@@ -478,6 +478,7 @@
     "today_screen": {
       "title": "Quick Daily Log (in under 10 seconds)",
       "progress_label": "Logged {answered} of 5 core questions today",
+      "log_date_label": "Daily log date",
       "skip_btn": "Skip",
       "skipped_badge": "Skipped (never counted as No)",
       "more_details_toggle": "Add More Details (contextual)",
