@@ -1,8 +1,10 @@
 /**
  * قائمة انتظار المزامنة (Offline Sync Queue) — queue + retry.
- * يحتفظ بالعمليات في ذاكرة التشغيل ويعيد المحاولة عند عودة الشبكة؛
- * لا يُحفظ على القرص بعد (يحتاج جدولًا في encryptedDb للاستمرار بين الجلسات).
+ * تُحفظ العمليات في encryptedDb (جدول sync_queue) للا الاستمرارية بين الجلسات،
+ * ويعاد المحاولة عند عودة الشبكة. السجل (attempts) يُحدَّث على القرص.
  */
+import { localDb, type LocalSyncOpRow } from "../storage/encryptedDb";
+
 export interface QueuedOp {
   id: string;
   kind: "cycle" | "symptom" | "daily_log";
@@ -12,18 +14,35 @@ export interface QueuedOp {
 }
 
 const MAX_ATTEMPTS = 5;
-const queue: QueuedOp[] = [];
 
-export function enqueue(op: Omit<QueuedOp, "attempts" | "createdAt">): void {
-  queue.push({
-    ...op,
-    attempts: 0,
-    createdAt: new Date().toISOString(),
-  });
+function rowToOp(row: LocalSyncOpRow): QueuedOp {
+  let payload: Record<string, unknown> = {};
+  try {
+    payload = JSON.parse(row.payload) as Record<string, unknown>;
+  } catch {
+    payload = {};
+  }
+  return {
+    id: row.id,
+    kind: row.kind as QueuedOp["kind"],
+    payload,
+    attempts: row.attempts,
+    createdAt: row.created_at,
+  };
 }
 
-export function pendingCount(): number {
-  return queue.length;
+export async function enqueue(op: Omit<QueuedOp, "attempts" | "createdAt">): Promise<void> {
+  await localDb.enqueueSyncOp(op.id, op.kind, op.payload);
+}
+
+export async function pendingCount(): Promise<number> {
+  const rows = await localDb.listSyncQueue();
+  return rows.length;
+}
+
+export async function listQueue(): Promise<QueuedOp[]> {
+  const rows = await localDb.listSyncQueue();
+  return rows.map(rowToOp);
 }
 
 export async function flushQueue(
@@ -31,31 +50,30 @@ export async function flushQueue(
 ): Promise<{ sent: number; failed: number }> {
   let sent = 0;
   let failed = 0;
-  const remaining: QueuedOp[] = [];
-  for (const op of queue) {
+  const ops = await listQueue();
+  for (const op of ops) {
     if (op.attempts >= MAX_ATTEMPTS) {
       failed++;
+      await localDb.removeSyncOp(op.id);
       continue;
     }
     op.attempts++;
+    await localDb.incrementSyncOpAttempts(op.id);
     try {
       const ok = await sender(op);
       if (ok) {
         sent++;
+        await localDb.removeSyncOp(op.id);
       } else {
-        remaining.push(op);
         failed++;
       }
     } catch {
-      remaining.push(op);
       failed++;
     }
   }
-  queue.length = 0;
-  queue.push(...remaining);
   return { sent, failed };
 }
 
-export function clearQueue(): void {
-  queue.length = 0;
+export async function clearQueue(): Promise<void> {
+  await localDb.clearSyncQueue();
 }

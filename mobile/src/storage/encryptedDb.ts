@@ -26,6 +26,14 @@ export interface LocalSymptomRow {
   synced: number;
 }
 
+export interface LocalSyncOpRow {
+  id: string;
+  kind: string;
+  payload: string;
+  attempts: number;
+  created_at: string;
+}
+
 export class EncryptedLocalDb {
   private db: SQLite.SQLiteDatabase | null = null;
 
@@ -64,6 +72,16 @@ export class EncryptedLocalDb {
         created_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_local_symptoms_date ON local_symptoms (log_date);
+
+      CREATE TABLE IF NOT EXISTS sync_queue (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        payload TEXT NOT NULL,
+        attempts INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_sync_queue_created ON sync_queue (created_at);
     `);
   }
 
@@ -106,11 +124,51 @@ export class EncryptedLocalDb {
     );
   }
 
+  async enqueueSyncOp(id: string, kind: string, payload: Record<string, unknown>): Promise<void> {
+    if (!this.db) await this.init();
+    const now = new Date().toISOString();
+    await this.db!.runAsync(
+      "INSERT OR REPLACE INTO sync_queue (id, kind, payload, attempts, created_at, updated_at) VALUES (?, ?, ?, 0, ?, ?)",
+      id,
+      kind,
+      JSON.stringify(payload),
+      now,
+      now
+    );
+  }
+
+  async listSyncQueue(): Promise<LocalSyncOpRow[]> {
+    if (!this.db) await this.init();
+    return await this.db!.getAllAsync<LocalSyncOpRow>(
+      "SELECT id, kind, payload, attempts, created_at FROM sync_queue ORDER BY created_at ASC"
+    );
+  }
+
+  async incrementSyncOpAttempts(id: string): Promise<void> {
+    if (!this.db) await this.init();
+    await this.db!.runAsync(
+      "UPDATE sync_queue SET attempts = attempts + 1, updated_at = ? WHERE id = ?",
+      new Date().toISOString(),
+      id
+    );
+  }
+
+  async removeSyncOp(id: string): Promise<void> {
+    if (!this.db) await this.init();
+    await this.db!.runAsync("DELETE FROM sync_queue WHERE id = ?", id);
+  }
+
+  async clearSyncQueue(): Promise<void> {
+    if (!this.db) await this.init();
+    await this.db!.execAsync("DELETE FROM sync_queue;");
+  }
+
   async wipeAllLocalData(): Promise<void> {
     if (!this.db) await this.init();
     await this.db!.execAsync(`
       DELETE FROM local_cycles;
       DELETE FROM local_symptoms;
+      DELETE FROM sync_queue;
     `);
     await SecureStore.deleteItemAsync(DB_KEY_STORAGE);
   }
