@@ -12,7 +12,7 @@ os.environ.setdefault("ALLOW_LEGACY_QUERY_USER_KEY", "1")
 # مفتاح تشفير الأعمدة إلزامي (بلا قيمة افتراضية). اختبارات تستخدم مفتاحًا
 # ثابتًا (32 بايت) لفك/تشفير القيم في قاعدة البيانات المؤقتة.
 os.environ.setdefault("FIELD_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
-os.environ.setdefault("DB_ENCRYPTION_KEY", "db-test-key-32chars-minimum!!!!")
+os.environ.setdefault("DB_ENCRYPTION_KEY", "db-test-key-32chars-minimum-12345")
 
 import app.main as main
 from app.services.security import limiter

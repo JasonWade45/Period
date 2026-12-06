@@ -85,3 +85,10 @@ curl -X PUT "$BASE/v1/consents?user_key=$DEVICE_KEY" \
   مصرية وخليجية وإنجليزية؛ Arabizi ما زال ناقصًا ويحتاج مراجعة متحدثة أصلية.
 - **مجموعة التقييم (3.4)**: 51 سؤالًا (الهدف 300) — تحتاج أسئلة مراجعات
   محتوى، لا توليدًا آليًا.
+
+## v4 — SQLCipher full-database encryption
+
+- Requires `DB_ENCRYPTION_KEY` (>= 32 chars, no default).
+- On first boot: backups `data/cyclecare.db.pre-v4.bak`, converts the DB to SQLCipher, verifies row counts + sample checksums + `PRAGMA integrity_check`, then swaps atomically.
+- Failure leaves the original DB untouched and exits with a clear error.
+- See `docs/DB_ENCRYPTION.md`.

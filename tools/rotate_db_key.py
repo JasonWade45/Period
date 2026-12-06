@@ -1,71 +1,62 @@
-"""أداة تدوير مفتاح SQLCipher (DB_ENCRYPTION_KEY).
+"""تدوير مفتاح SQLCipher باستخدام PRAGMA rekey.
 
 الاستخدام:
-  OLD_KEY=... NEW_KEY=... python tools/rotate_db_key.py --db data/cyclecare.db
+  DB_ENCRYPTION_KEY=<old> NEW_DB_ENCRYPTION_KEY=<new> python tools/rotate_db_key.py --db data/cyclecare.db [--dry-run]
 
-تُنشئ نسخة مشفرة بالمفتاح الجديد، تتحقق من counts، ثم تستبدل الملف (مع نسخة احتياطية).
+- dry-run: يتحقق فقط (يفتح بالمفتاح القديم، integrity_check) ثم يخرج.
+- التنفيذ: نسخة احتياطية إلزامية (مشفرة بالمفتاح القديم) ثم PRAGMA rekey.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import shutil
-import sqlite3
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from app.services.sqlite_db import raw_sqlite_connect
+from sqlcipher3 import dbapi2 as sqlcipher
+
+
+def _conn(path: Path, key: str):
+    c = sqlcipher.connect(str(path))
+    c.execute("PRAGMA key = '" + key.replace("'", "''") + "'")
+    c.execute("SELECT 1")
+    return c
 
 
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", default="data/cyclecare.db")
+    parser.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
     db = Path(args.db)
-    old_key = os.environ.get("OLD_DB_ENCRYPTION_KEY") or os.environ.get("DB_ENCRYPTION_KEY")
-    new_key = os.environ.get("NEW_DB_ENCRYPTION_KEY")
-    if not old_key or not new_key:
-        print("Set OLD_DB_ENCRYPTION_KEY and NEW_DB_ENCRYPTION_KEY")
+    old_key = (os.environ.get("DB_ENCRYPTION_KEY") or "").strip()
+    new_key = (os.environ.get("NEW_DB_ENCRYPTION_KEY") or "").strip()
+    if len(old_key) < 32 or len(new_key) < 32:
+        print("DB_ENCRYPTION_KEY and NEW_DB_ENCRYPTION_KEY must be >= 32 chars")
         return 2
-    from sqlcipher3 import dbapi2 as sqlcipher
-    def conn(path, key):
-        c = sqlcipher.connect(str(path))
-        c.execute("PRAGMA key = '" + key.replace("'", "''") + "'")
-        c.execute("SELECT 1")
-        c.row_factory = lambda cur, row: {d[0]: row[i] for i, d in enumerate(cur.description)}
-        return c
-    stamp = __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup = db.with_name(f"{db.name}.rotate-{stamp}.bak")
+    if not db.exists():
+        print("missing db:", db)
+        return 2
+    c = _conn(db, old_key)
+    integrity = c.execute("PRAGMA integrity_check").fetchone()
+    print("integrity_check:", integrity[0] if integrity else None)
+    if args.dry_run:
+        c.close()
+        print("dry-run ok; no changes")
+        return 0
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    backup = db.with_name(f"{db.name}.rekey-{stamp}.bak")
+    c.close()
     shutil.copy2(db, backup)
-    tmp = db.with_name(db.name + ".rotatetmp")
-    if tmp.exists():
-        tmp.unlink()
-    src = conn(db, old_key)
-    dst = conn(tmp, new_key)
-    # schema
-    for sql in [r[0] for r in src.execute("SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL")]:
-        try:
-            dst.execute(sql)
-        except Exception:
-            pass
-    # data
-    tables = [r["name"] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-    for t in tables:
-        cols = [r["name"] for r in src.execute(f"PRAGMA table_info({t})")]
-        rows = src.execute(f"SELECT {', '.join(cols)} FROM {t}").fetchall()
-        ph = ",".join("?" * len(cols))
-        dst.executemany(f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({ph})", [tuple(r[c] for c in cols) for r in rows])
-    dst.commit()
-    for t in tables:
-        c1 = list(src.execute(f"SELECT COUNT(*) FROM {t}").fetchone().values())[0]
-        c2 = list(dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone().values())[0]
-        assert c1 == c2, (t, c1, c2)
-    src.close()
-    dst.close()
-    os.replace(tmp, db)
-    print("rotated; backup:", backup)
+    print("backup:", backup)
+    c = _conn(db, old_key)
+    c.execute("PRAGMA rekey = '" + new_key.replace("'", "''") + "'")
+    c.close()
+    print("rekey ok; restart the app with NEW_DB_ENCRYPTION_KEY")
     return 0
 
 

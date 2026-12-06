@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -127,7 +128,9 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
         pass
     # Legacy plaintext (or wrong key): migrate file. Assume plaintext source.
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    backup_path = path.with_name(f"{path.name}.pre-v4-{stamp}.bak")
+    backup_path = path.with_name(f"{path.name}.pre-v4.bak")
+    if backup_path.exists():
+        backup_path = path.with_name(f"{path.name}.pre-v4-{stamp}.bak")
     # checkpoint WAL into main file before copying
     try:
         _c = raw_sqlite_connect(path)
@@ -149,46 +152,69 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
     tmp = path.with_name(path.name + ".v4tmp")
     if tmp.exists():
         tmp.unlink()
-    src = raw_sqlite_connect(path)
-    src.row_factory = sqlite3.Row
-    dst = sql_connect(tmp)
-    dst.row_factory = None
-    # schema
-    # Recreate schema from source (works for any DB, main or KB).
-    schema_sqls = [r[0] for r in src.execute(
-        "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL"
-    ).fetchall()]
-    for sql in schema_sqls:
-        try:
+    src = dst = None
+    try:
+        src = raw_sqlite_connect(path)
+        src.row_factory = sqlite3.Row
+        dst = sql_connect(tmp)
+        dst.row_factory = None
+        # Recreate schema from source (works for any DB, main or KB).
+        schema_sqls = [r[0] for r in src.execute(
+            "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL"
+        ).fetchall()]
+        for sql in schema_sqls:
             dst.execute(sql)
+        dst.executescript(LEDGER_SQL)
+        tables = [r[0] for r in src.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+        ).fetchall()]
+        for t in tables:
+            cols = [r[1] for r in src.execute(f"PRAGMA table_info({t})").fetchall()]
+            if not cols:
+                continue
+            rows = src.execute(f"SELECT {', '.join(cols)} FROM {t}").fetchall()
+            placeholders = ",".join("?" * len(cols))
+            dst.executemany(
+                f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({placeholders})",
+                [tuple(r[c] for c in cols) for r in rows],
+            )
+        dst.commit()
+        # verify counts + sample checksum
+        for t in tables:
+            c1 = src.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            c2 = dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            if c1 != c2:
+                raise RuntimeError(f"row count mismatch for {t}: {c1} vs {c2}")
+            sample_sql = f"SELECT * FROM {t} ORDER BY rowid LIMIT 50"
+            try:
+                s1 = src.execute(sample_sql).fetchall()
+                s2 = dst.execute(sample_sql).fetchall()
+            except Exception:
+                continue
+            h1 = hashlib.sha256(repr([tuple(r) for r in s1]).encode()).hexdigest()
+            h2 = hashlib.sha256(repr([tuple(r) for r in s2]).encode()).hexdigest()
+            if h1 != h2:
+                raise RuntimeError(f"sample checksum mismatch for {t}")
+        integrity = dst.execute("PRAGMA integrity_check").fetchone()
+        if not integrity or integrity[0] != "ok":
+            raise RuntimeError(f"integrity_check failed: {integrity}")
+    except Exception as exc:
+        try:
+            if dst is not None:
+                dst.close()
         except Exception:
             pass
-    try:
-        dst.executescript(LEDGER_SQL)
-    except Exception:
-        pass
-    # copy data
-    tables = [r[0] for r in src.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
-    ).fetchall()]
-    for t in tables:
-        cols = [r[1] for r in src.execute(f"PRAGMA table_info({t})").fetchall()]
-        if not cols:
-            continue
-        rows = src.execute(f"SELECT {', '.join(cols)} FROM {t}").fetchall()
-        placeholders = ",".join("?" * len(cols))
-        dst.executemany(
-            f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({placeholders})",
-            [tuple(r[c] for c in cols) for r in rows],
-        )
-    dst.commit()
-    # verify counts
-    for t in tables:
-        c1 = src.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-        c2 = dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-        if c1 != c2:
-            src.close(); dst.close(); tmp.unlink(missing_ok=True)
-            raise RuntimeError(f"row count mismatch for {t}: {c1} vs {c2}")
+        try:
+            if src is not None:
+                src.close()
+        except Exception:
+            pass
+        for p in (tmp, Path(str(tmp) + "-wal"), Path(str(tmp) + "-shm")):
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+        raise RuntimeError(f"SQLCipher migration v4 failed; original left untouched: {exc}") from exc
     src.close()
     dst.close()
     try:
@@ -199,6 +225,14 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
         except FileNotFoundError:
             pass
         os.rename(tmp, path)
+    # Ensure no stale plaintext sidecars remain next to the encrypted file.
+    for suf in ("-wal", "-shm"):
+        side = Path(str(path) + suf)
+        if side.exists():
+            try:
+                side.unlink()
+            except OSError:
+                pass
 
 
 MIGRATIONS: tuple[Migration, ...] = (
