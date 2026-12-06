@@ -14,6 +14,10 @@ from __future__ import annotations
 from . import field_crypto as _field_crypto
 import json
 import sqlite3
+try:
+    from sqlcipher3 import dbapi2 as _sqlcipher
+except Exception:  # pragma: no cover
+    _sqlcipher = None
 import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
@@ -344,7 +348,8 @@ class Store:
         # بند 34 (review): تتبع كل اتصال مجمّع عبر كل الخيوط (لا إغلاق خيط رئيسي فقط).
         self._connections: set = set()
         self._conn_registry_lock = threading.Lock()
-        from .migrations import apply_migrations
+        from .migrations import apply_migrations, ensure_encrypted_db
+        ensure_encrypted_db(self.path)
         with self._connect() as conn:
             # ترحيل مُرقّم مع نسخة احتياطية تلقائية على قاعدة قائمة (4.3).
             apply_migrations(conn, self.path)
@@ -442,15 +447,20 @@ class Store:
         if conn is not None:
             try:
                 conn.execute("SELECT 1")
-            except (sqlite3.ProgrammingError, sqlite3.Error):
+            except Exception:
                 conn = None
                 try:
                     del self._thread_local.conn
                 except Exception:  # noqa: BLE001
                     pass
         if conn is None:
-            conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
-            conn.row_factory = sqlite3.Row
+            from .sqlite_db import connect as sql_connect
+            conn = sql_connect(self.path, timeout=10, check_same_thread=False)
+            # row_factory already set by helper; keep PRAGMAs
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA busy_timeout=10000")
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA foreign_keys=ON")
@@ -487,7 +497,7 @@ class Store:
                     " created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                     (uname, dname, pwd_hash, pwd_salt, now, now),
                 )
-            except sqlite3.IntegrityError as exc:
+            except (sqlite3.IntegrityError, getattr(_sqlcipher, "IntegrityError", Exception)) as exc:
                 raise StoreError("username_taken") from exc
             user_id = int(cur.lastrowid)
         user_key = f"user:{user_id}"
@@ -1029,7 +1039,7 @@ class Store:
                     " VALUES (?, ?, ?, ?, ?, ?)",
                     (ukey, start, length, length, 1 if derived_from_logs else 0, _now()),
                 )
-            except sqlite3.IntegrityError as exc:
+            except (sqlite3.IntegrityError, getattr(_sqlcipher, "IntegrityError", Exception)) as exc:
                 raise StoreError(f"يوجد نزيف مسجّل بنفس تاريخ البداية: {start}") from exc
             row_id = cur.lastrowid
         return {

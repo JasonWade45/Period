@@ -132,14 +132,14 @@ def test_delete_account_clears_all_tables(client, store):
     assert out.json()["account_deleted"] is True
 
     with store._connect() as conn:
-        tables = [r[0] for r in conn.execute(
+        tables = [r["name"] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")]
         for table in tables:
-            columns = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if "user_key" not in columns:
                 continue
-            left = conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE user_key = ?", (ukey,)).fetchone()[0]
+            left = list(conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE user_key = ?", (ukey,)).fetchone().values())[0]
             assert left == 0, f"leftovers in {table}"
     # audit entries purged
     import app.services.audit as audit

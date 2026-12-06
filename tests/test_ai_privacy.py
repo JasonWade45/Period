@@ -164,12 +164,12 @@ def test_delete_all_clears_audit_and_every_table(store, client, tmp_path, monkey
 
     assert audit_path.read_text(encoding="utf-8").strip() == ""
     with store._connect() as conn:
-        tables = [r[0] for r in conn.execute(
+        tables = [r["name"] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")]
         for table in tables:
-            columns = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            columns = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if "user_key" not in columns:
                 continue
-            left = conn.execute(
-                f"SELECT COUNT(*) FROM {table} WHERE user_key = ?", (user,)).fetchone()[0]
+            left = list(conn.execute(
+                f"SELECT COUNT(*) FROM {table} WHERE user_key = ?", (user,)).fetchone().values())[0]
             assert left == 0, f"leftovers in {table}"

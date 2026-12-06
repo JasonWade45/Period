@@ -15,9 +15,8 @@ from app.services.store import Store
 
 
 def _connect(path: Path) -> sqlite3.Connection:
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    return conn
+    from app.services.sqlite_db import connect as sql_connect
+    return sql_connect(path)
 
 
 def test_fresh_database_gets_versions_and_tables(tmp_path):
@@ -26,7 +25,7 @@ def test_fresh_database_gets_versions_and_tables(tmp_path):
 
     assert current_version(db) == max(m.version for m in MIGRATIONS)
     with _connect(db) as conn:
-        tables = {r[0] for r in conn.execute(
+        tables = {r["name"] for r in conn.execute(
             "SELECT name FROM sqlite_master WHERE type='table'")}
     assert {"cycles", "daily_logs", "consents", "schema_migrations"} <= tables
 
@@ -38,7 +37,7 @@ def test_migrations_are_idempotent(tmp_path):
 
     with _connect(db) as conn:
         rows = conn.execute("SELECT version FROM schema_migrations").fetchall()
-    assert sorted(r[0] for r in rows) == [m.version for m in MIGRATIONS]
+    assert sorted(r["version"] for r in rows) == [m.version for m in MIGRATIONS]
     assert not list(tmp_path.glob("*.bak"))
 
 
@@ -69,9 +68,9 @@ def test_existing_database_is_backed_up_and_keeps_rows(tmp_path):
     backups = list(tmp_path.glob("legacy.db.pre-v*.bak"))
     assert len(backups) == 1
     with _connect(backups[0]) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM cycles").fetchone()[0] == 1
+        assert list(conn.execute("SELECT COUNT(*) FROM cycles").fetchone().values())[0] == 1
     with _connect(db) as conn:
-        assert conn.execute("SELECT COUNT(*) FROM cycles").fetchone()[0] == 1
+        assert list(conn.execute("SELECT COUNT(*) FROM cycles").fetchone().values())[0] == 1
 
 
 def test_backup_is_skipped_on_empty_database(tmp_path):

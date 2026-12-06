@@ -152,6 +152,8 @@ class Settings:
     api_key: str = _env("API_KEY")
     # تشفير الأعمدة (at rest): مفتاح AES-256 (base64 أو hex 32 بايت).
     field_encryption_key: str = _env("FIELD_ENCRYPTION_KEY")
+    # تشفير قاعدة البيانات (SQLCipher) — إلزامي، بلا قيمة افتراضية.
+    db_encryption_key: str = _env("DB_ENCRYPTION_KEY")
     # سماح معرّفات الأجهزة القديمة (anon-device-*) من query string (افتراضي OFF).
     allow_legacy_query_user_key: bool = _env("ALLOW_LEGACY_QUERY_USER_KEY", "0") in ("1", "true", "True")
     # نافذة ترحيل هوية الجهاز: السماح بـ legacy_user_key في /v1/device/register.

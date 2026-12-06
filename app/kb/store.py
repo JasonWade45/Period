@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from app.services.sqlite_db import connect as sql_connect
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
@@ -115,6 +116,8 @@ class SqliteKbStore:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        from app.services.migrations import ensure_encrypted_db
+        ensure_encrypted_db(self.path)
         with self._connect() as conn:
             conn.executescript(SCHEMA_SQL)
             self._migrate(conn)
@@ -130,8 +133,8 @@ class SqliteKbStore:
 
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.path, timeout=10)
-        conn.row_factory = sqlite3.Row
+        conn = sql_connect(self.path, timeout=10, check_same_thread=False)
+        # row_factory already set by helper (dict rows)
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("PRAGMA busy_timeout=10000")
         try:
