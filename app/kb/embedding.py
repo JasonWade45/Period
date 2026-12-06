@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import hashlib
 import math
+import functools
 from typing import Protocol, Sequence
 
 from ..config import settings
@@ -60,7 +61,8 @@ class DeterministicLocalEmbedder:
         self.dim = dim
         self.ngram = ngram
 
-    def _vector(self, text: str) -> list[float]:
+    @functools.lru_cache(maxsize=512)
+    def _vector(self, text: str) -> tuple[float, ...]:
         normalized = normalize_for_search(text)
         vec = [0.0] * self.dim
         tokens = normalized.split()
@@ -71,10 +73,10 @@ class DeterministicLocalEmbedder:
                 index = int.from_bytes(digest[:4], "big") % self.dim
                 sign = 1.0 if digest[4] % 2 == 0 else -1.0
                 vec[index] += sign
-        return _l2_normalize(vec)
+        return tuple(_l2_normalize(vec))
 
     def embed(self, texts: Sequence[str]) -> list[list[float]]:
-        return [self._vector(t) for t in texts]
+        return [list(self._vector(t)) for t in texts]
 
 
 class SentenceTransformerEmbedder:

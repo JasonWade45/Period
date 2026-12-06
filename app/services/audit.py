@@ -19,6 +19,8 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from concurrent.futures import ThreadPoolExecutor
+import atexit
 
 from ..config import settings
 from ..schemas import AuditEntry
@@ -128,6 +130,32 @@ def write(entry: AuditEntry, extra: dict | None = None) -> None:
     with path.open("a", encoding="utf-8") as fh:
         fh.write(json.dumps(record, ensure_ascii=False) + "\n")
     _harden(path)
+
+
+# بند 38: كتابة غير متزامنة (queue) — اختيارية، لا تكسر `write` (متزامن).
+_EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audit")
+
+
+def _do_write(entry: AuditEntry, extra: dict | None) -> None:
+    write(entry, extra)
+
+
+def write_async(entry: AuditEntry, extra: dict | None = None):
+    """جدولة write في خلفية (thread pool) — تُرجع Future."""
+    return _EXECUTOR.submit(_do_write, entry, extra)
+
+
+def shutdown() -> None:
+    """flush pending writes; يعيد إنشاء executor حتى لا يتعطّل write_async (بند 38)."""
+    global _EXECUTOR
+    try:
+        _EXECUTOR.shutdown(wait=True)
+    except RuntimeError:
+        pass
+    _EXECUTOR = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audit")
+
+
+atexit.register(shutdown)
 
 
 def _read_records(path: Path) -> list[dict[str, Any]]:

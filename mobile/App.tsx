@@ -14,6 +14,8 @@ import { configureNativeRTL, SupportedLocale, t } from "./src/i18n/rtl";
 import { BottomTabs, TabKey } from "./src/navigation/BottomTabs";
 import { localDb, LocalCycleRow } from "./src/storage/encryptedDb";
 import { DARK_THEME, LIGHT_THEME, ThemeMode } from "./src/theme/tokens";
+import { configureNotificationHandler } from "./src/notifications/push";
+import { subscribeDeepLinks } from "./src/deeplink/links";
 
 const MainShell: React.FC = () => {
   const [locale] = useState<SupportedLocale>("ar");
@@ -26,7 +28,10 @@ const MainShell: React.FC = () => {
 
   useEffect(() => {
     configureNativeRTL(locale);
+    configureNotificationHandler();
     localDb.init().then(() => localDb.listCycles()).then(setCycles);
+    const unsub = subscribeDeepLinks((target) => setActiveTab(target));
+    return () => unsub();
   }, [locale]);
 
   const headerTitle = disguiseMode

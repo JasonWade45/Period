@@ -52,6 +52,9 @@ class Settings:
     groq_api_key: str = _env("GROQ_API_KEY")
     groq_model: str = _env("GROQ_MODEL", "openai/gpt-oss-120b")
     groq_base_url: str = _env("GROQ_BASE_URL", "https://api.groq.com")
+    # مفاتيح متعددة (مطور): تحليل المدخلات / تنظيم الإجابات. تعود للرئيسي إن لم تُضبط.
+    groq_api_key_analyze: str = _env("GROQ_API_KEY_ANALYZE")
+    groq_api_key_organize: str = _env("GROQ_API_KEY_ORGANIZE")
     llm_temperature: float = float(_env("LLM_TEMPERATURE", "0.2"))
     llm_max_tokens: int = int(_env("LLM_MAX_TOKENS", "1200"))
     # إعدادات إعادة المحاولة عند 413/429 من المزوّد
@@ -147,10 +150,14 @@ class Settings:
 
     # المصادقة: إن كانت فارغة فالتطبيق مفتوح (للتطوير المحلي فقط)
     api_key: str = _env("API_KEY")
+    # تشفير الأعمدة (at rest): مفتاح AES-256 (base64 أو hex 32 بايت).
+    field_encryption_key: str = _env("FIELD_ENCRYPTION_KEY")
 
     # تحديد المعدّل: عدد الطلبات لكل نافذة زمنية لكل مستخدمة/جهاز
     rate_limit_requests: int = int(_env("RATE_LIMIT_REQUESTS", "30"))
     rate_limit_window_seconds: int = int(_env("RATE_LIMIT_WINDOW_SECONDS", "60"))
+    # Redis مشترك (اختياري): إن ضُبط REDIS_URL استُخدم limiter مشترك بين العمال.
+    redis_url: str = _env("REDIS_URL")
 
     # CORS — الواجهة تُخدم من نفس التطبيق، لذا الافتراضي هو «نفس الأصل فقط».
     # أضيفي أصولًا أخرى بفاصلة، أو "*" (غير آمن بدون مصادقة).

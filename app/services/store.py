@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -308,6 +309,10 @@ class Store:
     def __init__(self, path: Path | str):
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._thread_local = threading.local()
+        # بند 34 (review): تتبع كل اتصال مجمّع عبر كل الخيوط (لا إغلاق خيط رئيسي فقط).
+        self._connections: set = set()
+        self._conn_registry_lock = threading.Lock()
         from .migrations import apply_migrations
         with self._connect() as conn:
             # ترحيل مُرقّم مع نسخة احتياطية تلقائية على قاعدة قائمة (4.3).
@@ -379,19 +384,58 @@ class Store:
             if col_name not in dl_cols:
                 conn.execute(f"ALTER TABLE daily_logs ADD COLUMN {col_name} {col_def}")
 
+    # بند 34: تجميع اتصالات SQLite (thread-local) لتقليل overhead الفتح/الإغلاق.
+    # كل خيط يحتفظ باتصال واحد (check_same_thread=False + lock) — آمن مع WAL.
+
+    def close(self) -> None:
+        """يغلق كل اتصالات SQLite المجمّعة (عبر كل الخيوط) — للاستخدام عند الإيقاف (بند 34)."""
+        with self._conn_registry_lock:
+            conns = list(self._connections)
+            self._connections.clear()
+        for conn in conns:
+            try:
+                conn.close()
+            except Exception:  # noqa: BLE001
+                pass
+        # تنظيف thread-local (إن وُجد)
+        try:
+            if getattr(self._thread_local, "conn", None) is not None:
+                del self._thread_local.conn
+        except Exception:  # noqa: BLE001
+            pass
+
     @contextmanager
     def _connect(self) -> Iterator[sqlite3.Connection]:
-        conn = sqlite3.connect(self.path, timeout=10)
-        conn.row_factory = sqlite3.Row
-        try:
+        conn = getattr(self._thread_local, "conn", None)
+        # بند 34 (fix): اتصال thread-local قد يكون مغلقًا (بعد close())؛ أعد إنشاءه.
+        if conn is not None:
+            try:
+                conn.execute("SELECT 1")
+            except (sqlite3.ProgrammingError, sqlite3.Error):
+                conn = None
+                try:
+                    del self._thread_local.conn
+                except Exception:  # noqa: BLE001
+                    pass
+        if conn is None:
+            conn = sqlite3.connect(self.path, timeout=10, check_same_thread=False)
+            conn.row_factory = sqlite3.Row
             conn.execute("PRAGMA journal_mode=WAL")
             conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA foreign_keys=ON")
             conn.execute("PRAGMA busy_timeout=10000")
+            self._thread_local.conn = conn
+            with self._conn_registry_lock:
+                self._connections.add(conn)
+        try:
             yield conn
             conn.commit()
-        finally:
-            conn.close()
+        except Exception:
+            try:
+                conn.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            raise
 
     # ------------------------------------------------------------------ users & auth
     def register_user(
@@ -965,14 +1009,14 @@ class Store:
             "derived_from_logs": bool(derived_from_logs),
         }
 
-    def list_cycles(self, user_key: str, limit: int = 24) -> list[dict]:
+    def list_cycles(self, user_key: str, limit: int = 24, offset: int = 0) -> list[dict]:
         with self._connect() as conn:
             rows = conn.execute(
                 "SELECT id, start_date, COALESCE(bleeding_days, length_days) AS length_days,"
                 " COALESCE(bleeding_days, length_days) AS bleeding_days,"
                 " COALESCE(derived_from_logs, 0) AS derived_from_logs"
-                " FROM cycles WHERE user_key = ? ORDER BY start_date DESC LIMIT ?",
-                (user_key, limit),
+                " FROM cycles WHERE user_key = ? ORDER BY start_date DESC LIMIT ? OFFSET ?",
+                (user_key, limit, max(0, offset)),
             ).fetchall()
         return [
             {
@@ -1425,12 +1469,12 @@ class Store:
             "updated_at": row["updated_at"],
         }
 
-    def list_daily_logs(self, user_key: str, limit: int = 90) -> list[dict[str, Any]]:
+    def list_daily_logs(self, user_key: str, limit: int = 90, offset: int = 0) -> list[dict[str, Any]]:
         ukey = _check_user_key(user_key)
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM daily_logs WHERE user_key = ? AND deleted_at IS NULL ORDER BY log_date DESC LIMIT ?",
-                (ukey, limit),
+                "SELECT * FROM daily_logs WHERE user_key = ? AND deleted_at IS NULL ORDER BY log_date DESC LIMIT ? OFFSET ?",
+                (ukey, limit, max(0, offset)),
             ).fetchall()
             out: list[dict[str, Any]] = []
             for r in rows:
@@ -1646,14 +1690,15 @@ class Store:
         return {"id": row_id, "log_date": day, "symptom": text,
                 "severity": sev, "note": clean_note}
 
-    def list_symptoms(self, user_key: str, limit: int = 100, since_days: int | None = None) -> list[dict]:
+    def list_symptoms(self, user_key: str, limit: int = 100, since_days: int | None = None, offset: int = 0) -> list[dict]:
         query = ("SELECT id, log_date, symptom, severity, note FROM symptoms WHERE user_key = ?")
         params: list = [user_key]
         if since_days is not None:
             query += " AND log_date >= ?"
             params.append((date.today() - timedelta(days=since_days)).isoformat())
-        query += " ORDER BY log_date DESC, id DESC LIMIT ?"
+        query += " ORDER BY log_date DESC, id DESC LIMIT ? OFFSET ?"
         params.append(limit)
+        params.append(max(0, offset))
         with self._connect() as conn:
             rows = conn.execute(query, params).fetchall()
         return [dict(r) for r in rows]

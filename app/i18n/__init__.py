@@ -30,6 +30,7 @@ DEFAULT_LOCALE = settings.default_locale
 ERROR_CODES: dict[str, str] = {
     "auth_missing_key": "error.auth_missing_key",
     "auth_invalid_key": "error.auth_invalid_key",
+    "account_user_key_requires_token": "error.account_user_key_requires_token",
     "rate_limited": "error.rate_limited",
     "empty_message": "error.empty_message",
     "invalid_request": "error.invalid_request",

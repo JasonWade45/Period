@@ -145,6 +145,16 @@ async def lifespan(_: FastAPI):
         settings.rate_limit_requests, settings.rate_limit_window_seconds,
     )
     yield
+    # إيقاف: إغلاق اتصالات SQLite المجمّعة + flush سجل التدقيق (بند 34/38).
+    try:
+        _store.close()
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        from .services import audit as _audit
+        _audit.shutdown()
+    except Exception:  # noqa: BLE001
+        pass
 
 
 app = FastAPI(title="CycleCare AI", version=settings.prompt_version, lifespan=lifespan)
@@ -165,10 +175,29 @@ async def _hardening_headers(request: Request, call_next):
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("Referrer-Policy", "no-referrer")
     response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
-    response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=()")
+    # الميكروفون مسموح للأصل نفسه فقط: المساعد الصوتي يحتاج SpeechRecognition،
+    # وتعطيله كان يُبطل الميزة بصمت (بقية الأذونات مرفوضة).
+    response.headers.setdefault("Permissions-Policy", "geolocation=(), camera=(), microphone=(self)")
+    # CSP/HSTS (بند 8): سياسة افتراضية آمنة؛ HSTS только при HTTPS.
+    response.headers.setdefault(
+        "Content-Security-Policy",
+        "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+        "script-src 'self'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+    )
+    if request.url.scheme == "https":
+        response.headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
     if request.url.path.startswith(("/v1/", "/api/v1/")):
         # استجابات شخصية (دورات، أعراض، تصدير) لا تُخزَّن في وسيط أو قرص.
         response.headers.setdefault("Cache-Control", "no-store")
+    # سجل هيكلّي (بند 50): method/path/status/duration + request_id (بدون محتوى).
+    try:
+        import logging as _log
+        _log.getLogger("cyclecare.access").info(
+            "access method=%s path=%s status=%s rid=%s",
+            request.method, request.url.path, getattr(response, "status_code", "-"), request_id,
+        )
+    except Exception:  # noqa: BLE001
+        pass
     return response
 
 try:
@@ -1091,12 +1120,37 @@ def update_consent(
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+# ------------------------------------------------------- تحليل المدخلات (مطور)
+from pydantic import BaseModel as _BaseModel
+
+
+class AnalyzeRequest(_BaseModel):
+    message: str
+    language_hint: str | None = None
+
+
+@app.post("/v1/analyze", dependencies=[Depends(api_key_header)])
+def analyze_input(payload: AnalyzeRequest) -> dict[str, Any]:
+    """تحليل مدخلات (نية، كيانات) — للتطوير/التشخيص. لا يُرسل بيانات للموديل."""
+    from .services.input_analyzer import analyze, analyze_with_llm
+
+    base = analyze(payload.message, payload.language_hint)
+    # إثراء اختياري (مفتاح analyze). fail-safe.
+    try:
+        enriched = analyze_with_llm(payload.message, payload.language_hint)
+        if enriched.get("llm") is not None:
+            base["llm"] = enriched["llm"]
+    except Exception:  # noqa: BLE001
+        pass
+    return base
+
+
 # ------------------------------------------------------- تتبّع الدورات والأعراض
 
 @app.get("/v1/cycles", response_model=list[CycleOut], dependencies=[Depends(api_key_header)])
-def list_cycles(user_key: str | None = None, request: Request = None) -> list[dict]:  # type: ignore[assignment]
+def list_cycles(user_key: str | None = None, limit: int = 24, offset: int = 0, request: Request = None) -> list[dict]:  # type: ignore[assignment]
     ukey = _resolve_user_key(user_key, request)
-    return _store.list_cycles(ukey)
+    return _store.list_cycles(ukey, limit=limit, offset=offset)
 
 
 @app.post("/v1/cycles", response_model=CycleOut, dependencies=[Depends(api_key_header)])
@@ -1120,10 +1174,12 @@ def delete_cycle(cycle_id: int, user_key: str | None = None, request: Request = 
 def list_symptoms(
     user_key: str | None = None,
     since_days: int | None = None,
+    limit: int = 100,
+    offset: int = 0,
     request: Request = None,  # type: ignore[assignment]
 ) -> list[dict]:
     ukey = _resolve_user_key(user_key, request)
-    return _store.list_symptoms(ukey, since_days=since_days)
+    return _store.list_symptoms(ukey, since_days=since_days, limit=limit, offset=offset)
 
 
 @app.post("/v1/symptoms", response_model=SymptomOut, dependencies=[Depends(api_key_header)])
@@ -1248,9 +1304,9 @@ def correct_prediction_start(
 
 
 @app.get("/v1/daily-logs", dependencies=[Depends(api_key_header)])
-def list_daily_logs(user_key: str | None = None, request: Request = None) -> list[dict[str, Any]]:  # type: ignore[assignment]
+def list_daily_logs(user_key: str | None = None, limit: int = 90, offset: int = 0, request: Request = None) -> list[dict[str, Any]]:  # type: ignore[assignment]
     ukey = _resolve_user_key(user_key, request)
-    return _store.list_daily_logs(ukey)
+    return _store.list_daily_logs(ukey, limit=limit, offset=offset)
 
 
 @app.put("/v1/daily-logs", dependencies=[Depends(api_key_header)])

@@ -185,6 +185,9 @@ class HybridRetriever:
                 score=round(score, 6),
                 vector_rank=rank_vector.get(chunk_id),
                 keyword_rank=rank_keyword.get(chunk_id),
+                status=chunk.status.value if chunk.status else "",
+                reviewer=chunk.reviewed_by or "",
+                reviewed_at=chunk.reviewed_at or "",
             ))
         result.chunks = chunks
         if not chunks:

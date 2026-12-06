@@ -1,7 +1,13 @@
 """تهيئة مشتركة: عزل قاعدة البيانات وتحديد المعدّل بين الاختبارات."""
 from __future__ import annotations
 
+import os
+
 import pytest
+
+# AUTH_SECRET إلزامي في التطبيق (بلا مفتاح افتراضي). الاختبارات تضبط مفتاحًا
+# خاصًا بها قبل استيراد app حتى تعمل مسارات التسجيل والتوكنات.
+os.environ.setdefault("AUTH_SECRET", "test-only-auth-secret-do-not-use-in-production-0123456789")
 
 import app.main as main
 from app.services.security import limiter

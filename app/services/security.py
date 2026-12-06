@@ -94,4 +94,109 @@ class RateLimiter:
                 self._hits.pop(identity, None)
 
 
-limiter = RateLimiter(settings.rate_limit_requests, settings.rate_limit_window_seconds)
+def _make_limiter() -> RateLimiter:
+    """يختار limiter مشتركًا (Redis) إن كان REDIS_URL مضبوطًا وredis مثبّتًا،
+    وإلا in-memory (للتطوير/عملية واحدة). بند 7/33."""
+    url = (settings.redis_url or "").strip()
+    if url:
+        try:
+            import redis  # type: ignore
+            client = redis.Redis.from_url(url, decode_responses=True)
+            client.ping()
+            return RedisRateLimiter(client, settings.rate_limit_requests,
+                                    settings.rate_limit_window_seconds)
+        except Exception:
+            pass  # fallback to in-memory
+    return RateLimiter(settings.rate_limit_requests, settings.rate_limit_window_seconds)
+
+
+class RedisRateLimiter:
+    """نافذة منزلقة مشتركة عبر Redis (ZSET). fallback in-memory عند الفشل."""
+
+    def __init__(self, client, limit: int, window_seconds: int):
+        self.client = client
+        self.limit = max(1, limit)
+        self.window = max(1, window_seconds)
+        self._fallback = RateLimiter(limit, window_seconds)
+
+    def check(self, identity: str, now: float | None = None) -> RateLimitDecision:
+        import time as _t
+        current = _t.time() if now is None else now
+        key = f"rl:{identity}"
+        try:
+            pipe = self.client.pipeline()
+            pipe.zremrangebyscore(key, 0, current - self.window)
+            pipe.zcard(key)
+            pipe.zadd(key, {str(current): current})
+            pipe.expire(key, self.window + 1)
+            _, count, _, _ = pipe.execute()
+            if count >= self.limit:
+                # أزل الإضافة (تجاوز الحد)
+                self.client.zrem(key, str(current))
+                return RateLimitDecision(False, retry_after_seconds=1, remaining=0)
+            return RateLimitDecision(True, remaining=self.limit - (count + 1))
+        except Exception:
+            return self._fallback.check(identity, now=now)
+
+    def reset(self, identity: str | None = None) -> None:
+        try:
+            if identity is None:
+                return
+            self.client.delete(f"rl:{identity}")
+        except Exception:
+            self._fallback.reset(identity)
+
+
+limiter = _make_limiter()
+
+
+class LoginThrottle:
+    """حماية من تخمين كلمة المرور: تُحسب المحاولات **الفاشلة** فقط.
+
+    الفرق عن `RateLimiter` مقصود: مستخدمة تُدخل كلمة المرور مرة واحدة يوميًا
+    لا تُعاقب، بينما تكرار التخمين الخاطئ على نفس الحساب يُبطَّأ تدريجيًا.
+    """
+
+    def __init__(self, max_failures: int = 10, window_seconds: int = 900):
+        self.max_failures = max(1, max_failures)
+        self.window = max(1, window_seconds)
+        self._failures: dict[str, deque[float]] = {}
+        self._lock = threading.Lock()
+
+    def _bucket(self, identity: str, current: float) -> deque[float]:
+        cutoff = current - self.window
+        bucket = self._failures.setdefault(identity, deque())
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        return bucket
+
+    def blocked_for(self, identity: str, now: float | None = None) -> int:
+        """ثواني الانتظار إن كان الحساب محجوبًا مؤقتًا، وإلا صفر."""
+        current = time.monotonic() if now is None else now
+        with self._lock:
+            bucket = self._bucket(identity, current)
+            if len(bucket) < self.max_failures:
+                return 0
+            return max(1, int(bucket[0] + self.window - current) + 1)
+
+    def record_failure(self, identity: str, now: float | None = None) -> None:
+        current = time.monotonic() if now is None else now
+        with self._lock:
+            if len(self._failures) > 2048:
+                stale = [k for k, q in self._failures.items()
+                         if not q or q[-1] <= current - self.window]
+                for k in stale:
+                    self._failures.pop(k, None)
+            self._bucket(identity, current).append(current)
+
+    def reset(self, identity: str) -> None:
+        with self._lock:
+            self._failures.pop(identity, None)
+
+    def reset_all(self) -> None:
+        """تفريغ كامل — للاختبارات وللصيانة عند إعادة التشغيل."""
+        with self._lock:
+            self._failures.clear()
+
+
+login_throttle = LoginThrottle()

@@ -2,14 +2,24 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>CycleCare — مساعدتك لصحة الدورة</title>
+  <meta name="description" content="تتبّع الدورة والأعراض، رؤى صحية تعمل دون إنترنت، ومساعد تثقيفي آمن — بلا تشخيص.">
+  <meta name="color-scheme" content="light dark">
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#e0507a">
-  <link rel="stylesheet" href="style.css?v=20261021">
-  <link rel="stylesheet" href="rtl.css?v=20261021">
+  <link rel="stylesheet" href="style.css?v=20261206l">
+  <link rel="stylesheet" href="rtl.css?v=20261206l">
 </head>
 <body>
+  <a class="skip-link" href="#chat" data-i18n="ui.skip_to_content">تخطّي إلى المحتوى</a>
+  <noscript>
+    <p class="noscript-note" data-i18n="ui.noscript_note">هذه الواجهة تحتاج JavaScript. بياناتك ومحرك القواعد يعملان على الخادم، لكن العرض التفاعلي يتوقف بدونه.</p>
+  </noscript>
+  <div class="net-banner" id="net-banner" role="status" aria-live="polite" hidden>
+    <span id="net-banner-text"></span>
+  </div>
+
   <div class="ambient-bg" aria-hidden="true">
     <span class="orb orb-rose"></span>
     <span class="orb orb-violet"></span>
@@ -18,7 +28,7 @@
 
   <div id="app">
     <header class="topbar">
-      <a href="#lp-hero" class="brand brand-link" onclick="showLandingSection(event, 'lp-hero')">
+      <a id="js-showlandingsection-1" href="#lp-hero" class="brand brand-link">
         <span class="logo no-flip" id="brand-logo" aria-hidden="true">C</span>
         <div>
           <h1 id="brand-title">CycleCare</h1>
@@ -27,39 +37,44 @@
       </a>
 
       <nav class="lp-nav" id="lp-nav" aria-label="Primary">
-        <a href="#lp-features" onclick="showLandingSection(event, 'lp-features')" data-i18n="ui.landing.nav_features">المزايا</a>
-        <a href="#lp-phases" onclick="showLandingSection(event, 'lp-phases')" data-i18n="ui.landing.nav_phases">مراحل الدورة</a>
-        <a href="#lp-safety" onclick="showLandingSection(event, 'lp-safety')" data-i18n="ui.landing.nav_safety">منظومة الأمان</a>
-        <a href="#lp-faq" onclick="showLandingSection(event, 'lp-faq')" data-i18n="ui.landing.nav_faq">الأسئلة الشائعة</a>
-        <a href="#workspace-section" class="nav-cta-pill" onclick="enterWorkspace(event)" data-i18n="ui.landing.nav_app">المساعد والتتبّع</a>
+        <a id="js-showlandingsection-2" href="#lp-features" data-i18n="ui.landing.nav_features">المزايا</a>
+        <a id="js-showlandingsection-3" href="#lp-phases" data-i18n="ui.landing.nav_phases">مراحل الدورة</a>
+        <a id="js-showlandingsection-4" href="#lp-faq" data-i18n="ui.landing.nav_faq">الأسئلة الشائعة</a>
+        <a id="js-enterworkspace-5" href="#workspace-section" data-i18n="ui.landing.nav_app">المساعد</a>
       </nav>
 
       <div class="topbar-actions">
-        <div class="mode-toggle" role="tablist">
-          <button id="mode-chat" class="mode-btn active" role="tab" aria-selected="true"
-                  onclick="setMode('chat')" data-i18n="ui.mode_chat">محادثة</button>
-          <button id="mode-summary" class="mode-btn" role="tab" aria-selected="false"
-                  onclick="setMode('summary')" data-i18n="ui.mode_summary">ملخص</button>
-        </div>
-        <button class="icon-btn no-flip" id="view-toggle-btn" onclick="toggleLandingView()"
-                title="وضع التطبيق فقط" data-i18n-attr="title" data-i18n="ui.landing.toggle_view_app">🏠</button>
-        <button class="icon-btn no-flip" id="new-chat-btn" onclick="resetChat()"
-                title="محادثة جديدة" data-i18n-attr="title" data-i18n="ui.new_chat">✦</button>
-        <button class="icon-btn no-flip" id="theme-btn" onclick="toggleTheme()"
-                title="تبديل المظهر" data-i18n-attr="title" data-i18n="ui.theme_toggle">🌙</button>
-        <button class="icon-btn no-flip" id="lang-btn" onclick="toggleLanguage()"
-                title="اللغة" data-i18n-attr="title" data-i18n="ui.language">🌐</button>
-        <button class="icon-btn no-flip tracker-trigger" id="tracker-btn" onclick="toggleTracker()"
+        <button id="js-enterworkspace-6" type="button" class="nav-start-btn" data-i18n="ui.nav_start">ابدئي</button>
+        <button type="button" class="icon-btn no-flip menu-trigger" id="menu-btn"
+                aria-haspopup="true" aria-expanded="false" aria-controls="top-menu"
+                title="القائمة" data-i18n-attr="title" data-i18n="ui.menu">
+          <svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="top-menu" id="top-menu" hidden>
+        <button class="icon-btn no-flip" id="view-toggle-btn"
+                title="وضع التطبيق فقط" data-i18n-attr="title" data-i18n="ui.landing.toggle_view_app"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9 20v-6h6v6"/></svg></button>
+        <button class="icon-btn no-flip" id="new-chat-btn"
+                title="محادثة جديدة" data-i18n-attr="title" data-i18n="ui.new_chat"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        <button class="icon-btn no-flip" id="theme-btn"
+                title="تبديل المظهر" data-i18n-attr="title" data-i18n="ui.theme_toggle"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg></button>
+        <button class="icon-btn no-flip" id="lang-btn"
+                title="اللغة" data-i18n-attr="title" data-i18n="ui.language"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15 15 0 0 1 0 20M12 2a15 15 0 0 0 0 20"/></svg></button>
+        <button class="icon-btn no-flip tracker-trigger" id="tracker-btn"
                 title="دوراتي وأعراضي" data-i18n-attr="title" data-i18n="ui.tracker_title">
-          <span>📖</span>
+          <svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
           <span class="nav-badge" id="tracker-badge" hidden>0</span>
         </button>
-        <button class="icon-btn no-flip" id="settings-btn" onclick="toggleSettings()"
-                title="بياناتي (سياق الدورة)" data-i18n-attr="title" data-i18n="ui.settings_title">⚙</button>
-        <button class="auth-pill-btn no-flip" id="auth-btn" onclick="toggleAuthPanel()">
+        <button class="icon-btn no-flip" id="voice-btn"
+                title="محادثة صوتية" data-i18n-attr="title" data-i18n="ui.voice_title">
+          <svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+        </button>
+        <button class="icon-btn no-flip" id="settings-btn"
+                title="بياناتي (سياق الدورة)" data-i18n-attr="title" data-i18n="ui.settings_title"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg></button>
+        <button class="auth-pill-btn no-flip" id="auth-btn">
           <span class="auth-dot" id="auth-status-dot"></span>
           <span id="auth-btn-label" data-i18n="ui.auth.btn_guest">حسابي / دخول</span>
         </button>
+        </div>
       </div>
     </header>
 
@@ -81,14 +96,14 @@
           </p>
 
           <div class="lp-hero-ctas">
-            <button type="button" class="btn-lp-primary" onclick="enterWorkspace(event)" data-i18n="ui.landing.cta_start_chat">
-              ابدئي المحادثة الآن ←
+            <button id="js-enterworkspace-7" type="button" class="btn-lp-primary" data-i18n="ui.landing.cta_start_chat">
+              ابدئي المحادثة الآن
             </button>
-            <button type="button" class="btn-lp-secondary" onclick="toggleTracker()" data-i18n="ui.landing.cta_open_tracker">
-              سجّلي دورتكِ الأولى 📖
+            <button id="js-toggletracker-8" type="button" class="btn-lp-secondary" data-i18n="ui.landing.cta_open_tracker">
+              سجّلي دورتكِ الأولى
             </button>
-            <a href="#lp-features" class="btn-lp-ghost" onclick="showLandingSection(event, 'lp-features')" data-i18n="ui.landing.cta_explore">
-              استكشفي المزايا ↓
+            <a id="js-showlandingsection-9" href="#lp-features" class="hero-text-link" data-i18n="ui.landing.cta_explore">
+              استكشفي المزايا
             </a>
           </div>
 
@@ -124,8 +139,8 @@
               <svg class="hero-wheel-svg" viewBox="0 0 160 160" aria-hidden="true">
                 <defs>
                   <linearGradient id="heroGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#e0507a" />
-                    <stop offset="100%" stop-color="#6d4aff" />
+                    <stop offset="0%" stop-color="#B84A62" />
+                    <stop offset="100%" stop-color="#E0A458" />
                   </linearGradient>
                 </defs>
                 <circle class="hero-wheel-bg" cx="80" cy="80" r="62" />
@@ -134,15 +149,15 @@
                 <circle class="hero-wheel-dot" cx="80" cy="18" r="6" />
               </svg>
               <div class="hero-wheel-center">
-                <span class="wheel-emoji">🌸</span>
-                <strong data-i18n="ui.landing.preview_card_sub">اليوم 14 · مرحلة التبويض التقديرية</strong>
-                <small data-i18n="ui.landing.preview_average">متوسط الدورة: 28 يومًا</small>
+                <span class="wheel-day" id="hero-wheel-day" data-i18n="ui.landing.preview_day">14</span>
+                <span class="wheel-phase" id="hero-wheel-phase" data-i18n="ui.landing.preview_phase">التبويض</span>
               </div>
             </div>
-            <div class="mockup-floating-pills">
-              <div class="float-pill fp-1" data-i18n="ui.landing.preview_pill_1">📊 تحليل محلي يعمل بدون إنترنت</div>
-              <div class="float-pill fp-2" data-i18n="ui.landing.preview_pill_2">🛡️ درع طوارئ فوري قبل الموديل</div>
-              <div class="float-pill fp-3" data-i18n="ui.landing.preview_pill_3">🔒 عزل بيانات الجهاز وخصوصية تامة</div>
+            <p class="wheel-note" id="hero-wheel-note" data-i18n="ui.landing.preview_average">متوسط الدورة</p>
+            <div class="mockup-chips">
+              <span class="float-pill fp-1" data-i18n="ui.landing.preview_pill_1">تحليل محلي يعمل بدون إنترنت</span>
+              <span class="float-pill fp-2" data-i18n="ui.landing.preview_pill_2">درع طوارئ فوري قبل الموديل</span>
+              <span class="float-pill fp-3" data-i18n="ui.landing.preview_pill_3">عزل بيانات الجهاز وخصوصية تامة</span>
             </div>
           </div>
         </div>
@@ -157,40 +172,47 @@
         </div>
 
         <div class="bento-grid">
-          <article class="bento-card bento-featured" onclick="toggleTracker()">
-            <div class="bento-icon no-flip">📅</div>
+          <article id="js-toggletracker-10" class="bento-card bento-featured">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/></svg></div>
             <h3 data-i18n="ui.landing.f1_title">تتبّع ذكي للدورة الشهرية</h3>
             <p data-i18n="ui.landing.f1_desc">سجّلي أول يوم نزيف وطوله، وسيحسب التطبيق تلقائيًا طول الدورة من الفروق الزمنية الفعلية مع استبعاد أخطاء الإدخال.</p>
           </article>
 
-          <article class="bento-card" onclick="openTrackerTab('symptoms')">
-            <div class="bento-icon no-flip">📝</div>
+          <article id="js-opentrackertab-11" class="bento-card">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h8M8 16h5"/></svg></div>
             <h3 data-i18n="ui.landing.f2_title">سجل يومي للأعراض والشدّة</h3>
             <p data-i18n="ui.landing.f2_desc">وثّقي الأعراض اليومية وحدّدي شدّتها من 1 إلى 5 بشرائح سريعة لرصد تكرار الأعراض الشديدة خلال آخر 90 يومًا.</p>
           </article>
 
-          <article class="bento-card" onclick="showInsights()">
-            <div class="bento-icon no-flip">📊</div>
+          <article id="js-showinsights-12" class="bento-card">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V5M4 20h16"/><path d="M8 16v-4M12 16V9M16 16v-6"/></svg></div>
             <h3 data-i18n="ui.landing.f3_title">رؤى طبية تعمل بدون إنترنت</h3>
             <p data-i18n="ui.landing.f3_desc">محرك قواعد حتمي يحلّل بياناتكِ المسجّلة محليًا ويشرح كل نمط بلغة مبسّطة دون الحاجة لاتصال بالشبكة.</p>
           </article>
 
-          <article class="bento-card" onclick="enterWorkspace(event)">
-            <div class="bento-icon no-flip">💬</div>
+          <article id="js-enterworkspace-13" class="bento-card">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 20l1.2-4.2A7.5 7.5 0 1 1 20 11.5z"/></svg></div>
             <h3 data-i18n="ui.landing.f4_title">مساعد تثقيفي بمصادر معتمدة</h3>
             <p data-i18n="ui.landing.f4_desc">إجابات تثقيفية مبنية حصريًا على مقاطع طبية معتمدة، مع منع صارم للتشخيص أو وصف الأدوية أو الجرعات.</p>
           </article>
 
-          <article class="bento-card" onclick="toggleSettings()">
-            <div class="bento-icon no-flip">🛡️</div>
+          <article id="js-togglesettings-14" class="bento-card">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5.5c0 4.4-3 7.7-7 9-4-1.3-7-4.6-7-9V6l7-3z"/><path d="M9.5 12l1.8 1.8 3.4-3.6"/></svg></div>
             <h3 data-i18n="ui.landing.f5_title">استجابة فورية لحالات الطوارئ</h3>
             <p data-i18n="ui.landing.f5_desc">فلتر حتمي يكتشف مؤشرات الخطر الجسدية والنفسية فورًا ويعرض رقم الطوارئ المحلي لبلدكِ بعزل اتجاهي آمن.</p>
           </article>
 
-          <article class="bento-card" onclick="exportPdfReport()">
-            <div class="bento-icon no-flip">📄</div>
+          <article id="js-exportpdfreport-15" class="bento-card">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5z"/><path d="M14 3v5h5M9 13h6M9 17h4"/></svg></div>
             <h3 data-i18n="ui.landing.f6_title">تصدير تقارير PDF و Excel</h3>
             <p data-i18n="ui.landing.f6_desc">احصلي على تقرير PDF عربي مشكّل أو ملف CSV متوافق مع Excel بضغطة واحدة لمشاركته مع طبيبتكِ.</p>
+          </article>
+
+          <article class="bento-card bento-coming-soon" aria-disabled="true">
+            <div class="bento-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 3v5a4 4 0 0 0 8 0V3"/><path d="M9 12v3a4 4 0 0 0 8 0v-2"/><circle cx="19" cy="9" r="2"/></svg></div>
+            <span class="coming-soon-badge" data-i18n="ui.landing.coming_soon">قريباً</span>
+            <h3 data-i18n="ui.landing.f7_title">حجز موعد مع طبيبة نساء قربك</h3>
+            <p data-i18n="ui.landing.f7_desc">ابحثي عن أطباء نساء/ولادة بالقرب من موقعكِ واحجزي موعدًا — قيد التطوير.</p>
           </article>
         </div>
       </section>
@@ -205,22 +227,22 @@
 
         <div class="phases-explorer">
           <div class="phases-tabs" role="tablist">
-            <button type="button" class="phase-btn active" id="pbtn-1" onclick="selectCyclePhase(1)">
+            <button type="button" class="phase-btn active" id="pbtn-1">
               <span class="phase-dot p1"></span>
               <strong data-i18n="ui.landing.phase_1_name">1. المرحلة الحيضية</strong>
               <small data-i18n="ui.landing.phase_1_days">الأيام 1 – 7 تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-2" onclick="selectCyclePhase(2)">
+            <button type="button" class="phase-btn" id="pbtn-2">
               <span class="phase-dot p2"></span>
               <strong data-i18n="ui.landing.phase_2_name">2. المرحلة الجريبية</strong>
               <small data-i18n="ui.landing.phase_2_days">الأيام 1 – 13 تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-3" onclick="selectCyclePhase(3)">
+            <button type="button" class="phase-btn" id="pbtn-3">
               <span class="phase-dot p3"></span>
               <strong data-i18n="ui.landing.phase_3_name">3. مرحلة التبويض</strong>
               <small data-i18n="ui.landing.phase_3_days">منتصف الدورة تقريبًا</small>
             </button>
-            <button type="button" class="phase-btn" id="pbtn-4" onclick="selectCyclePhase(4)">
+            <button type="button" class="phase-btn" id="pbtn-4">
               <span class="phase-dot p4"></span>
               <strong data-i18n="ui.landing.phase_4_name">4. المرحلة الأصفرية</strong>
               <small data-i18n="ui.landing.phase_4_days">ما بعد التبويض حتى الدورة التالية</small>
@@ -325,39 +347,48 @@
       <div class="lp-section-head workspace-intro" id="workspace-section">
         <span class="lp-badge" data-i18n="ui.landing.workspace_badge">التطبيق التفاعلي المباشر</span>
         <h2 data-i18n="ui.landing.workspace_title">جرّبي المساعد الذكي وسجّلي دورتكِ الآن</h2>
-        <p data-i18n="ui.landing.workspace_subtitle">استخدمي الشرائح السريعة لطرح سؤالكِ أو افتحي سجل الدورات والأعراض من زر 📖.</p>
+        <p data-i18n="ui.landing.workspace_subtitle">استخدمي الشرائح السريعة لطرح سؤالكِ أو افتحي سجل الدورات والأعراض من زر سجل الدورات.</p>
       </div>
     </div>
 
     <!-- ==================== INTERACTIVE ASSISTANT STUDIO ==================== -->
-    <main class="chat" id="chat">
+    <div class="chat-mode-bar">
+      <div class="mode-toggle" role="tablist">
+        <button id="mode-chat" class="mode-btn active" role="tab" aria-selected="true"
+                data-i18n="ui.mode_chat">محادثة</button>
+        <button id="mode-summary" class="mode-btn" role="tab" aria-selected="false"
+                data-i18n="ui.mode_summary">ملخص</button>
+      </div>
+    </div>
+
+    <main class="chat" id="chat" role="log" aria-live="polite" aria-relevant="additions" aria-label="المحادثة">
       <div class="welcome" id="welcome">
         <div class="welcome-card">
           <div class="welcome-emblem no-flip" aria-hidden="true">
             <span class="emblem-ring"></span>
-            <span class="emblem-core">🌸</span>
+            <span class="emblem-core"><svg class="icon-svg" viewBox="0 0 24 24" width="34" height="34" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c0-2.5-.9-4.4-2.5-4.8-1.5-.4-2.2 1.4-1.3 3.3.6 1.3 2 1.6 3.8 1.5"/><path d="M14.2 12c2.5 0 4.4-.9 4.8-2.5.4-1.5-1.4-2.2-3.3-1.3-1.3.6-1.6 2-1.5 3.8"/><path d="M12 14.2c0 2.5.9 4.4 2.5 4.8 1.5.4 2.2-1.4 1.3-3.3-.6-1.3-2-1.6-3.8-1.5"/><path d="M9.8 12c-2.5 0-4.4.9-4.8 2.5-.4 1.5 1.4 2.2 3.3 1.3 1.3-.6 1.6-2 1.5-3.8"/></svg></span>
           </div>
           <span class="welcome-pill" data-i18n="ui.welcome_badge">مساحة آمنة وخصوصية تامة</span>
-          <h2 data-i18n="ui.welcome_title">أهلاً بكِ 👋</h2>
-          <p data-i18n="ui.welcome_body">سجّلي دوراتك وأعراضك من 📖، واسألي عن أي شيء يخص الدورة الشهرية.</p>
+          <h2 data-i18n="ui.welcome_title">أهلاً بكِ</h2>
+          <p data-i18n="ui.welcome_body">سجّلي دوراتك وأعراضك من سجل الدورات، واسألي عن أي شيء يخص الدورة الشهرية.</p>
 
           <div class="hero-actions">
-            <button type="button" class="hero-action-btn" onclick="toggleTracker()">
-              <span class="hero-action-icon no-flip">📖</span>
+            <button id="js-toggletracker-16" type="button" class="hero-action-btn">
+              <span class="hero-action-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H19v18H6.5A2.5 2.5 0 0 1 4 18.5z"/><path d="M4 18.5A2.5 2.5 0 0 1 6.5 16H19"/></svg></span>
               <span data-i18n="ui.quick_action_tracker">سجّلي دورة أو عرضًا</span>
             </button>
-            <button type="button" class="hero-action-btn secondary" onclick="showInsights()">
-              <span class="hero-action-icon no-flip">📊</span>
+            <button id="js-showinsights-17" type="button" class="hero-action-btn secondary">
+              <span class="hero-action-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V5M4 20h16"/><path d="M8 16v-4M12 16V9M16 16v-6"/></svg></span>
               <span data-i18n="ui.quick_action_insights">استعرضي الرؤى الطبية</span>
             </button>
           </div>
 
           <div class="suggestions">
-            <button class="chip" onclick="ask('إيه الفرق بين الدورة المنتظمة والغير منتظمة؟')">الدورة المنتظمة والغير منتظمة</button>
-            <button class="chip" onclick="ask('إيه أعراض ما قبل الدورة؟')">أعراض ما قبل الدورة</button>
-            <button class="chip" onclick="ask('ليه الدورة بتتأخر؟')">أسباب تأخر الدورة</button>
-            <button class="chip" onclick="showInsights()">رؤى من بياناتي</button>
-            <button class="chip" onclick="ask('اعملي ملخص لدوراتي')">ملخص لدوراتي</button>
+            <button id="js-ask-18" class="chip">الدورة المنتظمة والغير منتظمة</button>
+            <button id="js-ask-19" class="chip">أعراض ما قبل الدورة</button>
+            <button id="js-ask-20" class="chip">أسباب تأخر الدورة</button>
+            <button id="js-showinsights-21" class="chip">رؤى من بياناتي</button>
+            <button id="js-ask-22" class="chip">ملخص لدوراتي</button>
           </div>
         </div>
       </div>
@@ -371,16 +402,19 @@
     </div>
 
     <footer class="composer">
-      <form id="chat-form" onsubmit="return handleSubmit(event)">
+      <form id="chat-form">
         <textarea id="input" rows="1" placeholder="اكتبي سؤالك هنا…"
-                  data-i18n="ui.placeholders.chat"
-                  onkeydown="handleKey(event)" oninput="autoResizeInput(this)"></textarea>
+                  data-i18n="ui.placeholders.chat" maxlength="1200"
+                  enterkeyhint="send" autocomplete="off" spellcheck="true"
+                  aria-label="نص الرسالة" aria-describedby="composer-count"
+                 ></textarea>
         <button type="submit" id="send-btn" class="flip-rtl" aria-label="إرسال"
-                data-i18n-attr="aria-label" data-i18n="ui.send">➤</button>
+                data-i18n-attr="aria-label" data-i18n="ui.send"><svg class="icon-svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg></button>
       </form>
       <div class="composer-hint" id="hint">
         <span data-i18n="ui.composer_hint">Enter للإرسال · Shift+Enter لسطر جديد</span>
-        <button type="button" class="why-chip" id="clear-chat-btn" onclick="clearChatHistory()"
+        <span class="composer-count" id="composer-count" dir="ltr" aria-live="off">0 / 1200</span>
+        <button type="button" class="why-chip" id="clear-chat-btn"
                 data-i18n="ui.today_screen.clear_chat_btn">مسح المحادثة</button>
       </div>
       <div class="lp-footer-copy" data-i18n="ui.landing.footer_copy">
@@ -389,22 +423,22 @@
     </footer>
 
     <!-- لوحة التتبّع: الدورات والأعراض والرؤى -->
-    <aside class="settings tracker" id="tracker" hidden onclick="if(event.target===this)toggleTracker()">
+    <aside class="settings tracker" id="tracker" hidden>
       <div class="settings-body">
         <div class="settings-head">
           <h2 data-i18n="ui.tracker_title">دوراتي وأعراضي</h2>
-          <button class="icon-btn no-flip" onclick="toggleTracker()" aria-label="Close">✕</button>
+          <button id="js-toggletracker-23" class="icon-btn no-flip" aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
 
         <div class="tabs" role="tablist">
           <button class="tab active" id="tab-today" role="tab" aria-selected="true"
-                  onclick="setTrackerTab('today')" data-i18n="ui.tabs.today">اليوم</button>
+                  data-i18n="ui.tabs.today">اليوم</button>
           <button class="tab" id="tab-cycles" role="tab" aria-selected="false"
-                  onclick="setTrackerTab('cycles')" data-i18n="ui.tracker.tab_cycles">الدورات</button>
+                  data-i18n="ui.tracker.tab_cycles">الدورات</button>
           <button class="tab" id="tab-symptoms" role="tab" aria-selected="false"
-                  onclick="setTrackerTab('symptoms')" data-i18n="ui.tracker.tab_symptoms">الأعراض</button>
+                  data-i18n="ui.tracker.tab_symptoms">الأعراض</button>
           <button class="tab" id="tab-insights" role="tab" aria-selected="false"
-                  onclick="setTrackerTab('insights')" data-i18n="ui.tracker.tab_insights">الرؤى</button>
+                  data-i18n="ui.tracker.tab_insights">الرؤى</button>
         </div>
 
         <!-- النهارده: تسجيل يومي مهيكل في أقل من 10 ثوانٍ بلا كتابة إجبارية -->
@@ -413,12 +447,12 @@
           <div class="form-card qod-card" id="onboarding-wizard-card" hidden>
             <div class="q-card-head">
               <strong data-i18n="ui.today_screen.onboarding_wizard_title">تعارف سريع في 3 خطوات (اختياري)</strong>
-              <button type="button" class="skip-chip" onclick="skipAllInitialOnboarding()"
+              <button id="js-skipallinitialonboarding-24" type="button" class="skip-chip"
                       data-i18n="ui.today_screen.onboarding_skip_all">تخطّي الكل</button>
             </div>
             <div class="structured-questions-stack" id="onboarding-wizard-body"></div>
             <div class="settings-actions">
-              <button type="button" class="btn-primary btn-sm" onclick="saveInitialOnboardingWizard()"
+              <button id="js-saveinitialonboardingwizard-25" type="button" class="btn-primary btn-sm"
                       data-i18n="ui.today_screen.onboarding_finish_btn">حفظ والبدء ✓</button>
             </div>
           </div>
@@ -431,7 +465,7 @@
                       data-i18n="ui.today_screen.autosaved_badge">تم الحفظ تلقائيًا ✓</span>
               </div>
               <label class="today-date-picker-label">
-                <input type="date" id="today-log-date" onchange="loadStructuredDayLog(this.value)">
+                <input type="date" id="today-log-date">
               </label>
             </div>
 
@@ -451,7 +485,7 @@
           <!-- شريط التراجع (Undo) لمدة 10 ثوانٍ بعد حذف سجل يوم -->
           <div class="undo-banner" id="today-undo-banner" hidden>
             <span data-i18n="ui.tracker.undo_hint">يمكنكِ التراجع خلال 10 ثوانٍ.</span>
-            <button type="button" class="btn-primary btn-sm" onclick="undoDeleteStructuredDayLog()"
+            <button id="js-undodeletestructureddaylog-26" type="button" class="btn-primary btn-sm"
                     data-i18n="ui.tracker.undo_btn">تراجع ↩</button>
           </div>
 
@@ -469,7 +503,7 @@
           <div class="form-card safety-check-card" id="today-safety-card">
             <div class="q-card-head">
               <strong id="today-safety-title" data-i18n="questions.s.daily_safety.label">في حاجة من دول النهارده؟</strong>
-              <button type="button" class="why-chip" onclick="toggleWhyBox('why-s-safety')"
+              <button id="js-togglewhybox-27" type="button" class="why-chip"
                       data-i18n="ui.today_screen.why_we_ask_btn">ليه بنسأل؟</button>
             </div>
             <p class="why-inline-note" id="why-s-safety" hidden data-i18n="ui.today_screen.safety_section_title">
@@ -495,12 +529,12 @@
           </div>
 
           <div class="settings-actions today-actions-bar">
-            <button type="button" class="btn-primary" onclick="saveStructuredDailyLog()"
+            <button id="js-savestructureddailylog-28" type="button" class="btn-primary"
                     data-i18n="ui.today_screen.save_today_btn">حفظ سجل النهارده ✓</button>
-            <button type="button" class="btn-ghost" onclick="copyYesterdayLog()"
-                    data-i18n="ui.tracker.copy_yesterday_btn">اليوم يشبه أمس 📋</button>
+            <button id="js-copyyesterdaylog-29" type="button" class="btn-ghost"
+                    data-i18n="ui.tracker.copy_yesterday_btn">اليوم يشبه أمس</button>
             <button type="button" class="btn-ghost danger" id="today-delete-log-btn"
-                    onclick="deleteStructuredDailyLog()" data-i18n="ui.today_screen.delete_today_btn">مسح سجل اليوم</button>
+                    data-i18n="ui.today_screen.delete_today_btn">مسح سجل اليوم</button>
           </div>
         </section>
 
@@ -550,12 +584,12 @@
           <div class="cycle-chart-card calendar-card" id="monthly-calendar-card">
             <div class="prediction-head">
               <div class="cal-nav-row">
-                <button type="button" class="why-chip" id="cal-prev-btn" onclick="shiftCalendarMonth(-1)"
+                <button type="button" class="why-chip" id="cal-prev-btn"
                         data-i18n="ui.today_screen.calendar_prev_month">الشهر السابق</button>
                 <h4 class="chart-title" id="calendar-month-label" data-i18n="ui.tabs.calendar">التقويم</h4>
-                <button type="button" class="why-chip" id="cal-today-btn" onclick="shiftCalendarMonth(0)"
+                <button type="button" class="why-chip" id="cal-today-btn"
                         data-i18n="ui.today_screen.calendar_today_btn">اليوم</button>
-                <button type="button" class="why-chip" id="cal-next-btn" onclick="shiftCalendarMonth(1)"
+                <button type="button" class="why-chip" id="cal-next-btn"
                         data-i18n="ui.today_screen.calendar_next_month">الشهر التالي</button>
               </div>
               <div class="calendar-legend">
@@ -591,7 +625,7 @@
                 هذا تقدير تقويمي ولا يُعتمد عليه لمنع الحمل أو تأكيد الإباضة.
               </small>
               <div class="settings-actions">
-                <button type="button" class="btn-ghost" onclick="correctCycleStartFromInput()"
+                <button id="js-correctcyclestartfrominput-30" type="button" class="btn-ghost"
                         data-i18n="ui.tracker.prediction_not_accurate_btn">ليست دقيقة؟ صحّحي البداية الفعلية</button>
               </div>
             </div>
@@ -609,7 +643,7 @@
             </label>
             <p class="muted" data-i18n="ui.tracker.cycle_auto_hint">طول الدورة نفسه يُحسب تلقائيًا من الفرق بين تواريخ البداية.</p>
             <div class="settings-actions">
-              <button class="btn-primary" onclick="addCycle()" data-i18n="ui.tracker.add_cycle_btn">إضافة دورة</button>
+              <button id="js-addcycle-31" class="btn-primary" data-i18n="ui.tracker.add_cycle_btn">إضافة دورة</button>
             </div>
           </div>
 
@@ -649,8 +683,8 @@
                      data-i18n="ui.tracker.note_placeholder">
             </label>
             <div class="settings-actions">
-              <button class="btn-primary" onclick="addSymptom()" data-i18n="ui.tracker.add_symptom_btn">إضافة عرض</button>
-              <button type="button" class="btn-ghost" onclick="copyYesterdayLog()" data-i18n="ui.tracker.copy_yesterday_btn">اليوم يشبه أمس 📋</button>
+              <button id="js-addsymptom-32" class="btn-primary" data-i18n="ui.tracker.add_symptom_btn">إضافة عرض</button>
+              <button id="js-copyyesterdaylog-33" type="button" class="btn-ghost" data-i18n="ui.tracker.copy_yesterday_btn">اليوم يشبه أمس</button>
             </div>
           </div>
 
@@ -677,20 +711,20 @@
           يمكنكِ حذف كل شيء من زر «حذف كل بياناتي».
         </p>
         <div class="settings-actions">
-          <button class="btn-ghost" onclick="exportCsvData()" data-i18n="ui.tracker.export_csv_btn">تصدير السجل (CSV)</button>
-          <button class="btn-ghost" onclick="exportPdfReport()" data-i18n="ui.tracker.export_pdf_btn">تقرير طبي (PDF)</button>
-          <button class="btn-ghost" onclick="exportFullJson()" data-i18n="ui.tracker.export_json_btn">نسخة تصدير كاملة (JSON)</button>
-          <button class="btn-ghost danger" onclick="deleteAllData()" data-i18n="ui.tracker.delete_all_btn">حذف كل بياناتي</button>
+          <button id="js-exportcsvdata-34" class="btn-ghost" data-i18n="ui.tracker.export_csv_btn">تصدير السجل (CSV)</button>
+          <button id="js-exportpdfreport-35" class="btn-ghost" data-i18n="ui.tracker.export_pdf_btn">تقرير طبي (PDF)</button>
+          <button id="js-exportfulljson-36" class="btn-ghost" data-i18n="ui.tracker.export_json_btn">نسخة تصدير كاملة (JSON)</button>
+          <button id="js-deletealldata-37" class="btn-ghost danger" data-i18n="ui.tracker.delete_all_btn">حذف كل بياناتي</button>
         </div>
       </div>
     </aside>
 
     <!-- لوحة البيانات الشخصية -->
-    <aside class="settings" id="settings" hidden onclick="if(event.target===this)toggleSettings()">
+    <aside class="settings" id="settings" hidden>
       <div class="settings-body">
         <div class="settings-head">
           <h2 data-i18n="ui.settings_title">بياناتي (سياق الدورة)</h2>
-          <button class="icon-btn no-flip" onclick="toggleSettings()" aria-label="Close">✕</button>
+          <button id="js-togglesettings-38" class="icon-btn no-flip" aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
         <div class="form-card">
           <details class="why-ask-box">
@@ -751,20 +785,28 @@
           </label>
 
           <div class="settings-actions">
-            <button class="btn-primary" onclick="saveSettings()" data-i18n="ui.settings.save_btn">حفظ</button>
-            <button class="btn-ghost" onclick="clearSettings()" data-i18n="ui.settings.clear_btn">مسح</button>
+            <button id="js-savesettings-39" class="btn-primary" data-i18n="ui.settings.save_btn">حفظ</button>
+            <button id="js-clearsettings-40" class="btn-ghost" data-i18n="ui.settings.clear_btn">مسح</button>
           </div>
         </div>
         <p class="settings-note" data-i18n="ui.settings.privacy_note">البيانات الشخصية تُحفظ في متصفحكِ، والدورات والأعراض تُحفظ لدى الخادم بمعرّف جهازكِ.</p>
+
+        <div class="settings-section" id="privacy-data-section">
+          <h3 data-i18n="ui.settings.privacy_data_title">الخصوصية والبيانات (GDPR)</h3>
+          <div class="settings-actions">
+            <button id="js-exportalldata-41" class="btn-ghost" data-i18n="ui.settings.export_btn">تصدير جميع بياناتي (JSON)</button>
+            <button id="js-deletealldata-42" class="btn-ghost danger" data-i18n="ui.settings.delete_btn">حذف جميع بياناتي</button>
+          </div>
+        </div>
       </div>
     </aside>
 
     <!-- لوحة الحساب والخصوصية والأمان (مستخدم وكلمة مرور حقيقية + حفظ دائم + قفل PIN + تمويه) -->
-    <aside class="settings" id="auth-panel" hidden onclick="if(event.target===this)toggleAuthPanel()">
+    <aside class="settings" id="auth-panel" hidden>
       <div class="settings-body">
         <div class="settings-head">
           <h2 data-i18n="ui.auth.panel_title">حسابي والخصوصية والأمان</h2>
-          <button class="icon-btn no-flip" onclick="toggleAuthPanel()" aria-label="Close">✕</button>
+          <button id="js-toggleauthpanel-43" class="icon-btn no-flip" aria-label="Close"><svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         </div>
 
         <!-- عرض الزائرة (تسجيل الدخول / إنشاء حساب جديد) -->
@@ -775,12 +817,12 @@
 
           <div class="tracker-tabs" role="tablist">
             <button id="auth-tab-login" class="tracker-tab active" role="tab"
-                    onclick="setAuthTab('login')" data-i18n="ui.auth.tab_login">تسجيل الدخول</button>
+                    data-i18n="ui.auth.tab_login">تسجيل الدخول</button>
             <button id="auth-tab-register" class="tracker-tab" role="tab"
-                    onclick="setAuthTab('register')" data-i18n="ui.auth.tab_register">إنشاء حساب جديد</button>
+                    data-i18n="ui.auth.tab_register">إنشاء حساب جديد</button>
           </div>
 
-          <form class="form-card" id="auth-form" onsubmit="submitAuthForm(event)">
+          <form class="form-card" id="auth-form">
             <label id="auth-display-name-wrap" hidden>
               <span data-i18n="ui.auth.display_name_label">الاسم المفضّل (اختياري)</span>
               <input type="text" id="auth-display-name" placeholder="مثال: نور"
@@ -823,8 +865,10 @@
               </div>
             </div>
             <div class="settings-actions">
-              <button type="button" class="btn-ghost danger" onclick="logoutAccount()"
+              <button id="js-logoutaccount-44" type="button" class="btn-ghost"
                       data-i18n="ui.auth.logout_btn">تسجيل الخروج</button>
+              <button id="js-deleteaccountpermanently-45" type="button" class="btn-ghost danger"
+                      data-i18n="ui.auth.delete_account_btn">حذف الحساب نهائيًا</button>
             </div>
           </div>
         </div>
@@ -839,26 +883,26 @@
                    placeholder="مثال: 2580" data-i18n="ui.auth.pin_placeholder">
           </label>
           <div class="settings-actions">
-            <button type="button" class="btn-primary" onclick="savePinSettings()"
+            <button id="js-savepinsettings-46" type="button" class="btn-primary"
                     data-i18n="ui.auth.save_pin_btn">تفعيل رمز القفل</button>
-            <button type="button" class="btn-ghost" onclick="lockAppNow()"
+            <button id="js-lockappnow-47" type="button" class="btn-ghost"
                     data-i18n="ui.auth.lock_now_btn">قفل الشاشة الآن 🔒</button>
-            <button type="button" class="btn-ghost danger" onclick="clearPinSettings()"
+            <button id="js-clearpinsettings-48" type="button" class="btn-ghost danger"
                     data-i18n="ui.auth.clear_pin_btn">إلغاء القفل</button>
           </div>
 
           <label class="checkbox-row">
-            <input type="checkbox" id="disguise-checkbox" onchange="toggleDisguiseMode(this.checked)">
+            <input type="checkbox" id="disguise-checkbox">
             <span data-i18n="ui.auth.disguise_label">تفعيل وضع التمويه (تغيير اسم التطبيق وأيقونته إلى «مفكرتي اليومية 📝»)</span>
           </label>
 
           <label class="checkbox-row">
-            <input type="checkbox" id="consent-ai-checkbox" checked onchange="toggleAiConsent(this.checked)">
+            <input type="checkbox" id="consent-ai-checkbox" checked>
             <span data-i18n="ui.auth.consent_ai_label">موافقة صريحة على استخدام سياق الدورة في المساعد الذكي (إلغاء التفعيل يعطّل المساعد مع بقاء التتبّع كاملًا)</span>
           </label>
 
           <label class="checkbox-row">
-            <input type="checkbox" id="reminder-checkbox" onchange="toggleSafeReminder(this.checked)">
+            <input type="checkbox" id="reminder-checkbox">
             <span data-i18n="ui.today_screen.reminder_toggle_label">تفعيل تذكير يومي آمن على شاشة القفل («دقيقتكِ اليومية جاهزة 📝»)</span>
           </label>
         </div>
@@ -868,10 +912,10 @@
     <!-- شاشة قفل التطبيق بـ PIN -->
     <div class="modal-backdrop" id="pin-lock-overlay" hidden>
       <div class="modal-card pin-lock-card" role="dialog" aria-modal="true">
-        <div class="modal-icon pin-icon no-flip">🔒</div>
+        <div class="modal-icon pin-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div>
         <h3 data-i18n="ui.auth.lock_title">التطبيق مقفل لحماية خصوصيتكِ</h3>
         <p class="muted" data-i18n="ui.auth.lock_subtitle">أدخلي رمز PIN المكوّن من 4 أرقام للمتابعة.</p>
-        <form onsubmit="unlockAppWithPin(event)" class="pin-unlock-form">
+        <form id="js-unlockappwithpin-49" class="pin-unlock-form">
           <input type="password" id="unlock-pin-input" maxlength="6" inputmode="numeric"
                  class="pin-code-input ltr-isolate" placeholder="••••" required>
           <button type="submit" class="btn-primary" data-i18n="ui.auth.unlock_btn">فتح القفل</button>
@@ -881,42 +925,58 @@
 
     <!-- شريط التنقل السفلي الخماسي (اليوم، التقويم، الرؤى، المساعد، أنا) + زر الطوارئ الثابت -->
     <nav class="bottom-tabs-bar" id="bottom-nav" aria-label="Bottom Navigation">
-      <button type="button" class="bottom-tab-btn" id="btab-today" onclick="switchBottomTab('today')">
-        <span class="btab-icon no-flip">🌸</span>
+      <button type="button" class="bottom-tab-btn" id="btab-today">
+        <span class="btab-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="2.2"/><path d="M12 9.8c0-2.5-.9-4.4-2.5-4.8-1.5-.4-2.2 1.4-1.3 3.3.6 1.3 2 1.6 3.8 1.5"/><path d="M14.2 12c2.5 0 4.4-.9 4.8-2.5.4-1.5-1.4-2.2-3.3-1.3-1.3.6-1.6 2-1.5 3.8"/><path d="M12 14.2c0 2.5.9 4.4 2.5 4.8 1.5.4 2.2-1.4 1.3-3.3-.6-1.3-2-1.6-3.8-1.5"/><path d="M9.8 12c-2.5 0-4.4.9-4.8 2.5-.4 1.5 1.4 2.2 3.3 1.3 1.3-.6 1.6-2 1.5-3.8"/></svg></span>
         <span data-i18n="ui.tabs.today">اليوم</span>
       </button>
-      <button type="button" class="bottom-tab-btn" id="btab-calendar" onclick="switchBottomTab('calendar')">
-        <span class="btab-icon no-flip">📅</span>
+      <button type="button" class="bottom-tab-btn" id="btab-calendar">
+        <span class="btab-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16" rx="3"/><path d="M8 2.5v4M16 2.5v4M3 9.5h18"/></svg></span>
         <span data-i18n="ui.tabs.calendar">التقويم</span>
       </button>
-      <button type="button" class="bottom-tab-btn" id="btab-insights" onclick="switchBottomTab('insights')">
-        <span class="btab-icon no-flip">📊</span>
+      <button type="button" class="bottom-tab-btn" id="btab-insights">
+        <span class="btab-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V5M4 20h16"/><path d="M8 16v-4M12 16V9M16 16v-6"/></svg></span>
         <span data-i18n="ui.tabs.insights">الرؤى</span>
       </button>
-      <button type="button" class="bottom-tab-btn active" id="btab-assistant" onclick="switchBottomTab('assistant')">
-        <span class="btab-icon no-flip">💬</span>
+      <button type="button" class="bottom-tab-btn active" id="btab-assistant">
+        <span class="btab-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-11 6.6L4 20l1.2-4.2A7.5 7.5 0 1 1 20 11.5z"/></svg></span>
         <span data-i18n="ui.tabs.assistant">المساعد</span>
       </button>
-      <button type="button" class="bottom-tab-btn" id="btab-me" onclick="switchBottomTab('me')">
-        <span class="btab-icon no-flip">👤</span>
+      <button type="button" class="bottom-tab-btn" id="btab-me">
+        <span class="btab-icon no-flip"><svg class="icon-svg" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3.6"/><path d="M5 20c0-3.6 3-6 7-6s7 2.4 7 6"/></svg></span>
         <span data-i18n="ui.tabs.me">أنا</span>
       </button>
-      <a href="tel:123" class="bottom-sos-btn no-flip" id="fixed-sos-btn">
-        <span>🚨</span>
-        <span data-i18n="ui.tabs.emergency_btn" class="ltr-isolate">طوارئ</span>
-        <strong class="ltr-isolate phone-number" id="fixed-emergency-num">123</strong>
-      </a>
     </nav>
 
+    <a href="tel:123" class="sos-fab no-flip" id="fixed-sos-btn" aria-label="طوارئ">
+      <svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1.9.3 1.8.6 2.6a2 2 0 0 1-.5 2.1L8 9.6a16 16 0 0 0 6 6l1.2-1.2a2 2 0 0 1 2.1-.5c.8.3 1.7.5 2.6.6a2 2 0 0 1 1.7 2z"/></svg>
+      <span data-i18n="ui.tabs.emergency_btn" class="ltr-isolate">طوارئ</span>
+      <strong class="ltr-isolate phone-number" id="fixed-emergency-num">123</strong>
+    </a>
+
     <!-- نافذة التأكيد المدمجة -->
-    <div class="modal-backdrop" id="confirm-modal" hidden onclick="if(event.target===this)resolveConfirm(false)">
+    <div class="modal-backdrop" id="confirm-modal" hidden>
       <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-icon no-flip">!</div>
         <p id="confirm-message"></p>
         <div class="modal-actions">
-          <button type="button" class="btn-ghost" onclick="resolveConfirm(false)" data-i18n="ui.feedback.confirm_cancel">إلغاء</button>
-          <button type="button" class="btn-primary danger-solid" onclick="resolveConfirm(true)" data-i18n="ui.feedback.confirm_yes">نعم، احذفي</button>
+          <button id="js-resolveconfirm-50" type="button" class="btn-ghost" data-i18n="ui.feedback.confirm_cancel">إلغاء</button>
+          <button id="js-resolveconfirm-51" type="button" class="btn-primary danger-solid" data-i18n="ui.feedback.confirm_yes">نعم، احذفي</button>
         </div>
+      </div>
+    </div>
+
+    <!-- محادثة صوتية AI -->
+    <div class="voice-chat" id="voice-chat" hidden>
+      <div class="voice-card">
+        <button id="js-togglevoicechat-52" class="voice-close" aria-label="إغلاق"><svg class="icon-svg" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+        <canvas id="voice-core" width="220" height="220" aria-hidden="true"></canvas>
+        <p class="voice-status" id="voice-status">اضغطي للتحدث</p>
+        <p class="voice-transcript" id="voice-transcript"></p>
+        <div class="voice-actions">
+          <button class="btn-primary" id="voice-listen-btn"><svg class="icon-svg" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg> تحدثي</button>
+          <button class="btn-ghost" id="voice-stop-btn" disabled>إيقاف</button>
+        </div>
+        <p class="voice-hint">النصائح تثقيفية وليست تشخيصًا.</p>
       </div>
     </div>
 
@@ -929,12 +989,14 @@
         <div class="overlay-icon no-flip" id="overlay-icon">!</div>
         <h2 id="overlay-title" data-i18n="ui.overlay_medical">رعاية طبية عاجلة</h2>
         <pre id="overlay-text"></pre>
-        <button class="btn-primary" onclick="closeOverlay()" data-i18n="ui.overlay_ack">فهمت</button>
+        <button id="js-closeoverlay-53" class="btn-primary" data-i18n="ui.overlay_ack">فهمت</button>
       </div>
     </div>
   </div>
 
-  <script src="i18n.js?v=20261021"></script>
-  <script src="app.js?v=20261021"></script>
+  <script src="i18n.js?v=20261206l"></script>
+  <script src="storage.js?v=20261206l"></script>
+  <script src="app.js?v=20261206l"></script>
+  <script src="app.voice.js?v=20261206l"></script>
 </body>
 </html>

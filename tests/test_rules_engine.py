@@ -54,8 +54,11 @@ def test_irregular_high_spread():
 
 
 def test_no_alert_pattern_when_normal():
+    # today=TODAY إلزامي: بدونه يُحسب «اليوم» من ساعة النظام فتظهر MISSED_PERIOD
+    # بعد مرور وقت طويل على التواريخ الثابتة (اختبار كان يفشل بعد 2026-09-30).
     fs = compute_findings(_ctx(6, avg=28, bleeding=[5, 5],
-                               starts=[_days_ago(56), _days_ago(28)], gaps=[28, 28]))
+                               starts=[_days_ago(56), _days_ago(28)], gaps=[28, 28]),
+                          today=TODAY)
     assert [f.rule_code for f in fs] == ["NO_ALERT_PATTERN"]
 
 

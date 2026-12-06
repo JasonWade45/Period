@@ -156,3 +156,8 @@ class RetrievedChunk(BaseModel):
     score: float = 0.0
     vector_rank: Optional[int] = None
     keyword_rank: Optional[int] = None
+    # حالة الاعتماد كما هي في المخزن — تُمرَّر للبرومبت بدل افتراض "verified"،
+    # وإلا وُصفت مسودة إرشادية بأنها مُراجَعة طبيًا في نص يصل للموديل.
+    status: str = ""
+    reviewer: str = ""
+    reviewed_at: str = ""

@@ -25,9 +25,18 @@ PBKDF2_ITERATIONS = 200_000
 ACCESS_TOKEN_TTL_SECONDS = 12 * 3600          # 12 ساعة
 REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 3600    # 30 يومًا
 
+# معرّفات الحسابات الحقيقية تُصدر على الشكل user:<id>. لا يُقبل هذا الشكل من
+# العميل أبدًا: أي أحد يستطيع كتابة user:1، والدليل الوحيد على الملكية هو التوكن.
+ACCOUNT_USER_KEY_PREFIX = "user:"
+
 
 class AuthError(ValueError):
     """خطأ في بيانات الاعتماد أو صلاحية التوكن."""
+
+
+def is_account_scoped_user_key(user_key: str | None) -> bool:
+    """هل هذا المعرّف يخصّ حسابًا حقيقيًا (user:<id>)؟ لا يُقبل بلا توكن."""
+    return (user_key or "").strip().lower().startswith(ACCOUNT_USER_KEY_PREFIX)
 
 
 @dataclass(frozen=True)
@@ -39,11 +48,23 @@ class TokenClaims:
 
 
 def _secret_bytes(explicit_secret: str | None = None) -> bytes:
+    """مفتاح توقيع التوكنات — إلزامي، بلا أي قيمة افتراضية.
+
+    مفتاح افتراضي في الكود يعني أن أي شخص يقرأ المستودع يستطيع تزوير توكن
+    صالح لأي حساب. لذلك نرفض الإصدار/التحقق بلا AUTH_SECRET بدل الرجوع له.
+    """
     raw = (explicit_secret or os.environ.get("AUTH_SECRET") or "").strip()
     if not raw:
-        # مفتاح افتراضي محلي للتطوير والاختبارات؛ في الإنتاج يُضبط AUTH_SECRET
-        raw = "cyclecare-local-dev-secret-change-in-production"
+        raise AuthError(
+            "auth_secret_not_configured: اضبطي AUTH_SECRET في البيئة أو .env "
+            "(32 حرفًا عشوائيًا على الأقل) قبل إصدار أي توكن."
+        )
     return raw.encode("utf-8")
+
+
+def auth_secret_configured() -> bool:
+    """هل AUTH_SECRET مضبوط؟ يُستخدم للتحقق عند الإقلاع (fail fast)."""
+    return bool((os.environ.get("AUTH_SECRET") or "").strip())
 
 
 def _b64url_encode(data: bytes) -> str:

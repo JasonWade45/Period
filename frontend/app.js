@@ -3,15 +3,18 @@
 
 const API = ""; // نفس الأصل (يُخدم من FastAPI)
 
+const AI_CONSENT_KEY = "cyclecare.ai_consent";
 const state = {
   mode: "chat",
   loading: false,
   tab: "cycles",
   authTab: "login",
   authUser: null,
+  // تُقرأ من التخزين عند الإقلاع بعد جاهزية IndexedDB (readStored).
   aiConsentGranted: true,
   messages: [], // {role, text?, data?}
   metaCache: null,
+  heroCycles: [],
   welcomeHtml: "",
   confirmResolver: null,
 };
@@ -26,13 +29,264 @@ const REFRESH_TOKEN_KEY = "cyclecare.refresh_token";
 const AUTH_USER_KEY = "cyclecare.auth_user";
 const LOCAL_PIN_KEY = "cyclecare.local_pin";
 const DISGUISE_KEY = "cyclecare.disguise";
-const AI_CONSENT_KEY = "cyclecare.ai_consent";
+
+/* ---------------- طبقة التخزين: IndexedDB أولًا، localStorage احتياطي ----------------
+   IndexedDB هو المصدر الأساسي؛ localStorage طبقة قراءة متزامنة تُعكس إليها القيم،
+   ويبقى التوكنات عليه لأنها تُقرأ متزامنًا داخل مُعترض fetch. */
+
+function storageReady() {
+  if (window.CycleCareStorage && typeof CycleCareStorage.init === "function") {
+    return CycleCareStorage.init().catch(() => null);
+  }
+  return Promise.resolve(null);
+}
+
+function readStored(key) {
+  if (window.CycleCareStorage) {
+    const value = CycleCareStorage.get(key);
+    if (value != null) return value;
+  }
+  try { return localStorage.getItem(key); } catch { return null; }
+}
+
+function writeStored(key, value) {
+  const raw = value == null ? null : String(value);
+  try { localStorage.setItem(key, raw); } catch { /* ignore */ }
+  if (window.CycleCareStorage) CycleCareStorage.set(key, raw);
+}
+
+function removeStored(key) {
+  try { localStorage.removeItem(key); } catch { /* ignore */ }
+  if (window.CycleCareStorage) CycleCareStorage.remove(key);
+}
+
+/* ---------------- ربط عناصر index.html الثابتة بمستمعات حقيقية ----------------
+   لا JavaScript داخل index.html: كل زر/حقل مربوط هنا بـ addEventListener، ما يسمح
+   بسياسة CSP صارمة (script-src 'self') بلا eval وبلا 'unsafe-inline'.
+   العناصر التي لم يكن لها id أخذت معرفًا مولّدًا (js-*) في index.html. */
+
+function bindEvent(id, type, handler) {
+  const el = document.getElementById(id);
+  if (!el) {
+    // warn instead of failing silently: a missing id leaves its button dead
+    console.warn("[CycleCare] bindEvent: no element #" + id + " for " + type);
+    return;
+  }
+  el.addEventListener(type, (event) => handler(event, el));
+}
+
+function wireStaticHandlers() {
+  bindEvent("js-showlandingsection-1", "click",
+    (event, el) => showLandingSection(event, 'lp-hero'));
+  bindEvent("js-showlandingsection-2", "click",
+    (event, el) => showLandingSection(event, 'lp-features'));
+  bindEvent("js-showlandingsection-3", "click",
+    (event, el) => showLandingSection(event, 'lp-phases'));
+  bindEvent("js-showlandingsection-4", "click",
+    (event, el) => showLandingSection(event, 'lp-faq'));
+  bindEvent("js-enterworkspace-5", "click",
+    (event, el) => enterWorkspace(event));
+  bindEvent("js-enterworkspace-6", "click",
+    (event, el) => enterWorkspace(event));
+  bindEvent("menu-btn", "click",
+    (event, el) => toggleTopMenu(event));
+  bindEvent("view-toggle-btn", "click",
+    (event, el) => toggleLandingView());
+  bindEvent("new-chat-btn", "click",
+    (event, el) => resetChat());
+  bindEvent("theme-btn", "click",
+    (event, el) => toggleTheme());
+  bindEvent("lang-btn", "click",
+    (event, el) => toggleLanguage());
+  bindEvent("tracker-btn", "click",
+    (event, el) => toggleTracker());
+  bindEvent("voice-btn", "click",
+    (event, el) => toggleVoiceChat());
+  bindEvent("settings-btn", "click",
+    (event, el) => toggleSettings());
+  bindEvent("auth-btn", "click",
+    (event, el) => toggleAuthPanel());
+  bindEvent("js-enterworkspace-7", "click",
+    (event, el) => enterWorkspace(event));
+  bindEvent("js-toggletracker-8", "click",
+    (event, el) => toggleTracker());
+  bindEvent("js-showlandingsection-9", "click",
+    (event, el) => showLandingSection(event, 'lp-features'));
+  bindEvent("js-toggletracker-10", "click",
+    (event, el) => toggleTracker());
+  bindEvent("js-opentrackertab-11", "click",
+    (event, el) => openTrackerTab('symptoms'));
+  bindEvent("js-showinsights-12", "click",
+    (event, el) => showInsights());
+  bindEvent("js-enterworkspace-13", "click",
+    (event, el) => enterWorkspace(event));
+  bindEvent("js-togglesettings-14", "click",
+    (event, el) => toggleSettings());
+  bindEvent("js-exportpdfreport-15", "click",
+    (event, el) => exportPdfReport());
+  bindEvent("pbtn-1", "click",
+    (event, el) => selectCyclePhase(1));
+  bindEvent("pbtn-2", "click",
+    (event, el) => selectCyclePhase(2));
+  bindEvent("pbtn-3", "click",
+    (event, el) => selectCyclePhase(3));
+  bindEvent("pbtn-4", "click",
+    (event, el) => selectCyclePhase(4));
+  bindEvent("mode-chat", "click",
+    (event, el) => setMode('chat'));
+  bindEvent("mode-summary", "click",
+    (event, el) => setMode('summary'));
+  bindEvent("js-toggletracker-16", "click",
+    (event, el) => toggleTracker());
+  bindEvent("js-showinsights-17", "click",
+    (event, el) => showInsights());
+  bindEvent("js-ask-18", "click",
+    (event, el) => ask('إيه الفرق بين الدورة المنتظمة والغير منتظمة؟'));
+  bindEvent("js-ask-19", "click",
+    (event, el) => ask('إيه أعراض ما قبل الدورة؟'));
+  bindEvent("js-ask-20", "click",
+    (event, el) => ask('ليه الدورة بتتأخر؟'));
+  bindEvent("js-showinsights-21", "click",
+    (event, el) => showInsights());
+  bindEvent("js-ask-22", "click",
+    (event, el) => ask('اعملي ملخص لدوراتي'));
+  bindEvent("chat-form", "submit",
+    (event, el) => handleSubmit(event));
+  bindEvent("input", "keydown",
+    (event, el) => handleKey(event));
+  bindEvent("input", "input",
+    (event, el) => onComposerInput(el));
+  bindEvent("clear-chat-btn", "click",
+    (event, el) => clearChatHistory());
+  bindEvent("tracker", "click", (event, el) => {
+    if (event.target !== el) return;
+    toggleTracker();
+  });
+  bindEvent("js-toggletracker-23", "click",
+    (event, el) => toggleTracker());
+  bindEvent("tab-today", "click",
+    (event, el) => setTrackerTab('today'));
+  bindEvent("tab-cycles", "click",
+    (event, el) => setTrackerTab('cycles'));
+  bindEvent("tab-symptoms", "click",
+    (event, el) => setTrackerTab('symptoms'));
+  bindEvent("tab-insights", "click",
+    (event, el) => setTrackerTab('insights'));
+  bindEvent("js-skipallinitialonboarding-24", "click",
+    (event, el) => skipAllInitialOnboarding());
+  bindEvent("js-saveinitialonboardingwizard-25", "click",
+    (event, el) => saveInitialOnboardingWizard());
+  bindEvent("today-log-date", "change",
+    (event, el) => loadStructuredDayLog(el.value));
+  bindEvent("js-undodeletestructureddaylog-26", "click",
+    (event, el) => undoDeleteStructuredDayLog());
+  bindEvent("js-togglewhybox-27", "click",
+    (event, el) => toggleWhyBox('why-s-safety'));
+  bindEvent("js-savestructureddailylog-28", "click",
+    (event, el) => saveStructuredDailyLog());
+  bindEvent("js-copyyesterdaylog-29", "click",
+    (event, el) => copyYesterdayLog());
+  bindEvent("today-delete-log-btn", "click",
+    (event, el) => deleteStructuredDailyLog());
+  bindEvent("cal-prev-btn", "click",
+    (event, el) => shiftCalendarMonth(-1));
+  bindEvent("cal-today-btn", "click",
+    (event, el) => shiftCalendarMonth(0));
+  bindEvent("cal-next-btn", "click",
+    (event, el) => shiftCalendarMonth(1));
+  bindEvent("js-correctcyclestartfrominput-30", "click",
+    (event, el) => correctCycleStartFromInput());
+  bindEvent("js-addcycle-31", "click",
+    (event, el) => addCycle());
+  bindEvent("js-addsymptom-32", "click",
+    (event, el) => addSymptom());
+  bindEvent("js-copyyesterdaylog-33", "click",
+    (event, el) => copyYesterdayLog());
+  bindEvent("js-exportcsvdata-34", "click",
+    (event, el) => exportCsvData());
+  bindEvent("js-exportpdfreport-35", "click",
+    (event, el) => exportPdfReport());
+  bindEvent("js-exportfulljson-36", "click",
+    (event, el) => exportFullJson());
+  bindEvent("js-deletealldata-37", "click",
+    (event, el) => deleteAllData());
+  bindEvent("settings", "click", (event, el) => {
+    if (event.target !== el) return;
+    toggleSettings();
+  });
+  bindEvent("js-togglesettings-38", "click",
+    (event, el) => toggleSettings());
+  bindEvent("js-savesettings-39", "click",
+    (event, el) => saveSettings());
+  bindEvent("js-clearsettings-40", "click",
+    (event, el) => clearSettings());
+  bindEvent("js-exportalldata-41", "click",
+    (event, el) => exportAllData());
+  bindEvent("js-deletealldata-42", "click",
+    (event, el) => deleteAllData());
+  bindEvent("auth-panel", "click", (event, el) => {
+    if (event.target !== el) return;
+    toggleAuthPanel();
+  });
+  bindEvent("js-toggleauthpanel-43", "click",
+    (event, el) => toggleAuthPanel());
+  bindEvent("auth-tab-login", "click",
+    (event, el) => setAuthTab('login'));
+  bindEvent("auth-tab-register", "click",
+    (event, el) => setAuthTab('register'));
+  bindEvent("auth-form", "submit",
+    (event, el) => submitAuthForm(event));
+  bindEvent("js-logoutaccount-44", "click",
+    (event, el) => logoutAccount());
+  bindEvent("js-deleteaccountpermanently-45", "click",
+    (event, el) => deleteAccountPermanently());
+  bindEvent("js-savepinsettings-46", "click",
+    (event, el) => savePinSettings());
+  bindEvent("js-lockappnow-47", "click",
+    (event, el) => lockAppNow());
+  bindEvent("js-clearpinsettings-48", "click",
+    (event, el) => clearPinSettings());
+  bindEvent("disguise-checkbox", "change",
+    (event, el) => toggleDisguiseMode(el.checked));
+  bindEvent("consent-ai-checkbox", "change",
+    (event, el) => toggleAiConsent(el.checked));
+  bindEvent("reminder-checkbox", "change",
+    (event, el) => toggleSafeReminder(el.checked));
+  bindEvent("js-unlockappwithpin-49", "submit",
+    (event, el) => unlockAppWithPin(event));
+  bindEvent("btab-today", "click",
+    (event, el) => switchBottomTab('today'));
+  bindEvent("btab-calendar", "click",
+    (event, el) => switchBottomTab('calendar'));
+  bindEvent("btab-insights", "click",
+    (event, el) => switchBottomTab('insights'));
+  bindEvent("btab-assistant", "click",
+    (event, el) => switchBottomTab('assistant'));
+  bindEvent("btab-me", "click",
+    (event, el) => switchBottomTab('me'));
+  bindEvent("confirm-modal", "click", (event, el) => {
+    if (event.target !== el) return;
+    resolveConfirm(false);
+  });
+  bindEvent("js-resolveconfirm-50", "click",
+    (event, el) => resolveConfirm(false));
+  bindEvent("js-resolveconfirm-51", "click",
+    (event, el) => resolveConfirm(true));
+  bindEvent("js-togglevoicechat-52", "click",
+    (event, el) => toggleVoiceChat());
+  bindEvent("voice-listen-btn", "click",
+    (event, el) => voiceToggleListen());
+  bindEvent("voice-stop-btn", "click",
+    (event, el) => voiceStop());
+  bindEvent("js-closeoverlay-53", "click",
+    (event, el) => closeOverlay());
+}
 
 function anonymousDeviceKey() {
-  let key = localStorage.getItem(DEVICE_KEY);
+  let key = readStored(DEVICE_KEY);
   if (!key) {
     key = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
-    localStorage.setItem(DEVICE_KEY, key);
+    writeStored(DEVICE_KEY, key);
   }
   return key;
 }
@@ -46,7 +300,8 @@ function deviceKey() {
 
 function loadSettings() {
   try {
-    return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {};
+    const raw = readStored(SETTINGS_KEY);
+    return JSON.parse(raw) || {};
   } catch {
     return {};
   }
@@ -70,22 +325,183 @@ function currentLocale() {
 /* ---------------- المظهر (فاتح / داكن) ---------------- */
 
 function applyTheme(theme) {
-  const resolved = theme === "dark" ? "dark" : "light";
+  const resolved = theme === "light" ? "light" : "dark";
   document.documentElement.setAttribute("data-theme", resolved);
   const btn = document.getElementById("theme-btn");
-  if (btn) btn.textContent = resolved === "dark" ? "☀️" : "🌙";
+  if (btn) btn.innerHTML = resolved === "dark"
+    ? '<svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/></svg>'
+    : '<svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>';
 }
 
 function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY) || "light";
+  let saved = readStored(THEME_KEY);
+  if (!saved) {
+    // احترام تفضيل النظام (بند 32): prefers-color-scheme
+    const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    saved = prefersDark ? "dark" : "light";
+  }
   applyTheme(saved);
 }
 
 function toggleTheme() {
   const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
   const next = current === "dark" ? "light" : "dark";
-  localStorage.setItem(THEME_KEY, next);
+  writeStored(THEME_KEY, next);
   applyTheme(next);
+}
+
+/* ---------------- Header menu (language / theme / settings / account) ---------------- */
+function toggleTopMenu(event) {
+  if (event) event.stopPropagation();
+  const menu = document.getElementById("top-menu");
+  const btn = document.getElementById("menu-btn");
+  if (!menu) return;
+  const willOpen = menu.hidden;
+  menu.hidden = !willOpen;
+  if (btn) btn.setAttribute("aria-expanded", String(willOpen));
+}
+function closeTopMenu() {
+  const menu = document.getElementById("top-menu");
+  const btn = document.getElementById("menu-btn");
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+document.addEventListener("click", (e) => {
+  const menu = document.getElementById("top-menu");
+  if (!menu || menu.hidden) return;
+  if (!e.target.closest("#top-menu") && !e.target.closest("#menu-btn")) closeTopMenu();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeTopMenu();
+});
+
+/* ---------------- Calm motion: soft scroll reveal ---------------- */
+function initCalmMotion() {
+  const targets = document.querySelectorAll(
+    ".lp-section, .bento-card, .phases-explorer, .lp-hero, .lp-hero-content, .lp-hero-visual, .workspace-card, .today-card, .panel-card"
+  );
+  if (!targets.length) return;
+  const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (reduced || !("IntersectionObserver" in window)) {
+    targets.forEach(el => el.classList.add("is-visible"));
+    return;
+  }
+  const io = new IntersectionObserver((entries) => {
+    entries.forEach((entry) => {
+      if (entry.isIntersecting) {
+        entry.target.classList.add("is-visible");
+        io.unobserve(entry.target);
+      }
+    });
+  }, { threshold: 0.12, rootMargin: "0px 0px -40px 0px" });
+  targets.forEach((el, i) => {
+    el.classList.add("reveal");
+    el.style.setProperty("--reveal-delay", `${Math.min(i, 6) * 70}ms`);
+    io.observe(el);
+  });
+}
+
+/* ---------------- Hero cycle ring: real cycle data ---------------- */
+const HERO_PHASE_LABELS = {
+  menstrual: "الحيضية",
+  follicular: "الجريبية",
+  ovulation: "التبويض",
+  luteal: "الأصفرية",
+};
+const HERO_PHASE_KEYS = {
+  menstrual: "ui.landing.phase_short_menstrual",
+  follicular: "ui.landing.phase_short_follicular",
+  ovulation: "ui.landing.phase_short_ovulation",
+  luteal: "ui.landing.phase_short_luteal",
+};
+
+function renderHeroCycle(rows) {
+  const dayEl = document.getElementById("hero-wheel-day");
+  const phaseEl = document.getElementById("hero-wheel-phase");
+  const noteEl = document.getElementById("hero-wheel-note");
+  const arc = document.querySelector(".hero-wheel-arc");
+  const dot = document.querySelector(".hero-wheel-dot");
+  if (!dayEl || !phaseEl) return;
+
+  const list = (Array.isArray(rows) ? rows : state.heroCycles || [])
+    .filter((c) => c && c.start_date)
+    .sort((a, b) => b.start_date.localeCompare(a.start_date));
+  state.heroCycles = list;
+
+  if (!list.length) {
+    dayEl.textContent = "—";
+    phaseEl.textContent = i18nText("ui.landing.preview_empty", "لا يوجد سجل");
+    phaseEl.dataset.phase = "none";
+    if (noteEl) {
+      noteEl.textContent = i18nText("ui.landing.preview_note_hint", "سجّلي دورتكِ الأولى لبدء التوقع");
+    }
+    if (arc) arc.style.strokeDashoffset = "389.55";
+    return;
+  }
+
+  const start = new Date(list[0].start_date + "T00:00:00");
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  let day = Math.round((today - start) / 86400000) + 1;
+  if (!Number.isFinite(day) || day < 1) day = 1;
+
+  const gaps = [];
+  for (let i = 1; i < list.length; i++) {
+    const a = new Date(list[i].start_date + "T00:00:00");
+    const b = new Date(list[i - 1].start_date + "T00:00:00");
+    const diff = Math.round((b - a) / 86400000);
+    if (diff >= 15 && diff <= 60) gaps.push(diff);
+  }
+  const savedLen = Number((typeof loadSettings === "function" && loadSettings().cycle_length) || 0);
+  const avg = gaps.length
+    ? Math.round(gaps.reduce((sum, n) => sum + n, 0) / gaps.length)
+    : (savedLen >= 21 && savedLen <= 45 ? savedLen : 28);
+  const cycleLen = Math.min(45, Math.max(21, avg || 28));
+  const bleed = Math.min(cycleLen, Math.max(1, Number(list[0].length_days) || 5));
+  const ovulation = Math.max(bleed + 1, cycleLen - 14);
+
+  let phase = "luteal";
+  if (day <= bleed) phase = "menstrual";
+  else if (day < ovulation - 1) phase = "follicular";
+  else if (day <= ovulation + 1) phase = "ovulation";
+
+  dayEl.textContent = String(Math.min(day, cycleLen));
+  phaseEl.textContent = i18nText(HERO_PHASE_KEYS[phase], HERO_PHASE_LABELS[phase]);
+  phaseEl.dataset.phase = phase;
+
+  if (noteEl) {
+    const unit = window.i18n && window.i18n.tn
+      ? window.i18n.tn("units.days", cycleLen)
+      : cycleLen + " يومًا";
+    noteEl.textContent = i18nText("ui.landing.preview_average", "متوسط الدورة") + ": " + unit;
+  }
+  if (arc) {
+    const progress = Math.min(1, Math.max(0, day / cycleLen));
+    arc.style.strokeDashoffset = String(389.55 * (1 - progress));
+  }
+  if (dot) {
+    const color = getComputedStyle(document.documentElement).getPropertyValue("--phase-" + phase).trim();
+    if (color) dot.style.fill = color;
+  }
+}
+
+/* ---------------- Composer docks while the conversation is on screen ---------------- */
+function initComposerDock() {
+  const bar = document.querySelector(".composer");
+  if (!bar) return;
+  const update = () => {
+    const chat = document.getElementById("chat");
+    if (!chat) return;
+    const rect = chat.getBoundingClientRect();
+    const inView = rect.top < window.innerHeight * 0.72 && rect.bottom > 80;
+    bar.classList.toggle("is-docked", inView);
+  };
+  const onScroll = () => update();
+  window.addEventListener("scroll", onScroll, { passive: true });
+  window.addEventListener("resize", onScroll);
+  // fallback for engines that throttle scroll delivery (embedded webviews)
+  window.setInterval(update, 350);
+  update();
 }
 
 /* ---------------- التبديل بين صفحة التعريف (Landing) ووضع التطبيق ---------------- */
@@ -141,7 +557,9 @@ function enterWorkspace(event) {
 function updateViewToggleBtn(appOnly) {
   const btn = document.getElementById("view-toggle-btn");
   if (!btn) return;
-  btn.textContent = appOnly ? "🏠" : "💬";
+  btn.innerHTML = appOnly
+    ? '<svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M9 20v-6h6v6"/></svg>'
+    : '<svg class="icon-svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>';
   const titleKey = appOnly ? "ui.landing.toggle_view_landing" : "ui.landing.toggle_view_app";
   const fallback = appOnly
     ? i18nText("ui.landing.nav_home", "الرئيسية")
@@ -182,6 +600,9 @@ function showToast(message, kind = "ok", undoFn = null) {
     };
     item.appendChild(btn);
   }
+  item.setAttribute("role", kind === "danger" ? "alert" : "status");
+  // لا أكوام لا نهائية: أقدم إشعارين فقط يبقيان.
+  while (box.children.length > 2) box.firstElementChild.remove();
   box.appendChild(item);
   setTimeout(() => {
     item.style.opacity = "0";
@@ -263,7 +684,7 @@ function readSettingsForm() {
 
 async function saveSettings() {
   const form = readSettingsForm();
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(form));
+  writeStored(SETTINGS_KEY, JSON.stringify(form));
   updateFixedEmergencyButton(form.country_code);
   try {
     await api(`/v1/profile?user_key=${encodeURIComponent(deviceKey())}`, "PUT", form);
@@ -275,7 +696,7 @@ async function saveSettings() {
 }
 
 async function clearSettings() {
-  localStorage.removeItem(SETTINGS_KEY);
+  removeStored(SETTINGS_KEY);
   fillSettingsForm({});
   updateFixedEmergencyButton(null);
   try {
@@ -291,18 +712,71 @@ async function clearSettings() {
   showToast(i18nText("ui.feedback.settings_cleared", "تم مسح البيانات الشخصية."), "ok");
 }
 
+async function exportAllData() {
+  const ukey = deviceKey();
+  try {
+    const res = await fetch(`/v1/export/full.json?user_key=${encodeURIComponent(ukey)}`);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `cyclecare-export-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast(i18nText("ui.feedback.export_ok", "تم تصدير البيانات."), "ok");
+  } catch (e) {
+    showToast(i18nText("ui.feedback.export_fail", "فشل التصدير."), "error");
+  }
+}
+
+async function deleteAllData() {
+  const confirmMsg = i18nText("ui.feedback.delete_confirm", "سيتم حذف جميع بياناتك (دورات، أعراض، سجلات) بشكل دائم. متابعة؟");
+  if (!confirm(confirmMsg)) return;
+  const ukey = deviceKey();
+  try {
+    const res = await fetch(`/v1/data?user_key=${encodeURIComponent(ukey)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    await CycleCareStorage.remove(OFFLINE_QUEUE_KEY);
+    showToast(i18nText("ui.feedback.delete_ok", "تم حذف جميع البيانات."), "ok");
+  } catch (e) {
+    showToast(i18nText("ui.feedback.delete_fail", "فشل الحذف."), "error");
+  }
+}
+
+function syncPanelState() {
+  const open = ["tracker", "settings", "auth-panel"].some((id) => {
+    const node = document.getElementById(id);
+    return node && !node.hidden;
+  });
+  // منع تمرير الخلفية أثناء فتح اللوحة (خصوصًا على الهاتف).
+  document.body.classList.toggle("panel-open", open);
+}
+
+function closeDrawer(el) {
+  if (!el || el.hidden) return;
+  el.classList.add("is-closing");
+  setTimeout(() => {
+    el.hidden = true;
+    el.classList.remove("is-closing");
+    syncPanelState();
+  }, 190);
+}
+
 function toggleDrawer(el, onOpen) {
   if (!el) return;
   if (el.hidden) {
     el.classList.remove("is-closing");
     el.hidden = false;
+    syncPanelState();
     if (onOpen) onOpen();
+    // نقل التركيز داخل الحوار حتى لا يبقى على زر في الخلفية لقارئ الشاشة.
+    const target = el.querySelector(".settings-head .icon-btn, input, button");
+    if (target) setTimeout(() => target.focus({ preventScroll: true }), 60);
   } else {
-    el.classList.add("is-closing");
-    setTimeout(() => {
-      el.hidden = true;
-      el.classList.remove("is-closing");
-    }, 190);
+    closeDrawer(el);
   }
 }
 
@@ -520,12 +994,27 @@ function appendMeta(container, data) {
   if (meta.children.length) container.appendChild(meta);
 }
 
-function addError(text) {
+function addError(text, retryFn) {
   hideWelcome();
   const div = document.createElement("div");
   div.className = "msg msg-error";
-  div.textContent = text;
+  div.setAttribute("role", "alert");
+  const body = document.createElement("p");
+  body.textContent = text;
+  div.appendChild(body);
+  if (typeof retryFn === "function") {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn-ghost btn-sm";
+    btn.textContent = i18nText("ui.retry", "إعادة المحاولة");
+    btn.onclick = () => {
+      div.remove();
+      retryFn();
+    };
+    div.appendChild(btn);
+  }
   chatEl().appendChild(div);
+  div.scrollIntoView({ behavior: "smooth", block: "end" });
 }
 
 /* ---------------- الطوارئ ---------------- */
@@ -606,6 +1095,12 @@ async function api(path, method = "GET", body = null, _retried = false) {
     }
   }
   if (!resp.ok) {
+    if (resp.status === 429) {
+      // احتساب وقت الحجب من الخادم بدل رسالة عامة بلا مدة.
+      const wait = Number(resp.headers.get("Retry-After") || 0);
+      const base = i18nText("error.rate_limited", "عدد الطلبات كبير الآن. حاولي بعد قليل.");
+      throw new Error(wait > 0 ? `${base} (${wait})` : base);
+    }
     const err = await resp.json().catch(() => ({}));
     const detail = typeof err.detail === "string"
       ? err.detail
@@ -615,36 +1110,48 @@ async function api(path, method = "GET", body = null, _retried = false) {
   return resp.json();
 }
 
-async function tryRefreshToken() {
-  const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
-  if (!refreshToken) return false;
-  try {
-    const resp = await fetch(`${API}/v1/auth/refresh`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ refresh_token: refreshToken }),
-    });
-    if (!resp.ok) {
-      clearAuthTokens();
+let refreshInFlight = null;
+
+function tryRefreshToken() {
+  // طلب تجديد واحد فقط: توكن التحديث يدور، وطلبان متزامنان يجعلان أحدهما
+  // يُلغي الآخر فيُطرد المستخدم من حسابها بلا سبب.
+  if (refreshInFlight) return refreshInFlight;
+  refreshInFlight = (async () => {
+    const refreshToken = localStorage.getItem(REFRESH_TOKEN_KEY);
+    if (!refreshToken) return false;
+    try {
+      const resp = await fetch(`${API}/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!resp.ok) {
+        clearAuthTokens();
+        return false;
+      }
+      const data = await resp.json();
+      localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
+      localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
+      if (data.user) {
+        state.authUser = data.user;
+        localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
+      }
+      return true;
+    } catch {
       return false;
     }
-    const data = await resp.json();
-    localStorage.setItem(ACCESS_TOKEN_KEY, data.access_token);
-    localStorage.setItem(REFRESH_TOKEN_KEY, data.refresh_token);
-    if (data.user) {
-      state.authUser = data.user;
-      localStorage.setItem(AUTH_USER_KEY, JSON.stringify(data.user));
-    }
-    return true;
-  } catch {
-    return false;
-  }
+  })().finally(() => {
+    refreshInFlight = null;
+  });
+  return refreshInFlight;
 }
 
 async function send(text) {
   state.loading = true;
   document.getElementById("send-btn").disabled = true;
   document.getElementById("typing").hidden = false;
+  const chat = chatEl();
+  if (chat) chat.setAttribute("aria-busy", "true");
   scrollBottom();
 
   try {
@@ -670,12 +1177,14 @@ async function send(text) {
       addMessage("bot", data);
     }
   } catch (e) {
+    state.lastFailedText = text;
     const prefix = i18nText("ui.server_error", "تعذّر الاتصال بالخادم");
-    addError(`${prefix}: ${e.message}`);
+    addError(`${prefix}: ${e.message}`, () => send(text));
   } finally {
     state.loading = false;
     document.getElementById("send-btn").disabled = false;
     document.getElementById("typing").hidden = true;
+    if (chat) chat.removeAttribute("aria-busy");
     scrollBottom();
   }
 }
@@ -702,10 +1211,26 @@ function handleSubmit(event) {
 }
 
 function handleKey(event) {
-  if (event.key === "Enter" && !event.shiftKey) {
+  // Ctrl/Cmd+Enter يرسل دائمًا (حتى مع Shift)، ويبقى Enter وحده للإرسال.
+  if (event.key === "Enter" && (!event.shiftKey || event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     handleSubmit(event);
   }
+}
+
+const COMPOSER_MAX = 1200;
+
+function updateComposerCount(el) {
+  const counter = document.getElementById("composer-count");
+  if (!counter) return;
+  const len = (el && el.value ? el.value.length : 0);
+  counter.textContent = `${len} / ${COMPOSER_MAX}`;
+  counter.classList.toggle("near-limit", len > COMPOSER_MAX * 0.9);
+}
+
+function onComposerInput(el) {
+  autoResizeInput(el);
+  updateComposerCount(el);
 }
 
 /* ---------------- عناصر الإدخال السريع في التتبّع ---------------- */
@@ -1088,12 +1613,12 @@ function scheduleAutoSaveStructuredLog() {
   }, 450);
 }
 
-function enqueueOfflineDailyLog(payload) {
+async function enqueueOfflineDailyLog(payload) {
   try {
-    const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
+    const queue = (await CycleCareStorage.getJson(OFFLINE_QUEUE_KEY, [])) || [];
     const filtered = queue.filter((item) => item.log_date !== payload.log_date);
     filtered.push(payload);
-    localStorage.setItem(OFFLINE_QUEUE_KEY, JSON.stringify(filtered));
+    await CycleCareStorage.setJson(OFFLINE_QUEUE_KEY, filtered);
     const pill = document.getElementById("today-autosave-pill");
     if (pill) {
       pill.hidden = false;
@@ -1109,13 +1634,13 @@ function enqueueOfflineDailyLog(payload) {
 
 async function flushOfflineDailyLogQueue() {
   try {
-    const queue = JSON.parse(localStorage.getItem(OFFLINE_QUEUE_KEY) || "[]");
+    const queue = (await CycleCareStorage.getJson(OFFLINE_QUEUE_KEY, [])) || [];
     if (!Array.isArray(queue) || !queue.length) return;
     const ukey = encodeURIComponent(deviceKey());
     for (const item of queue) {
       await api(`/v1/daily-logs?user_key=${ukey}`, "PUT", item);
     }
-    localStorage.removeItem(OFFLINE_QUEUE_KEY);
+    await CycleCareStorage.remove(OFFLINE_QUEUE_KEY);
     await loadStructuredDayLog();
   } catch {
     /* سيعاد المحاولة لاحقًا */
@@ -1130,7 +1655,7 @@ function renderInitialOnboardingWizard(initialQuestions) {
   const card = document.getElementById("onboarding-wizard-card");
   const body = document.getElementById("onboarding-wizard-body");
   if (!card || !body) return;
-  const doneFlag = localStorage.getItem("cyclecare_onboarding_wizard_done") === "1";
+  const doneFlag = readStored("cyclecare_onboarding_wizard_done") === "1";
   if (doneFlag || !initialQuestions.length) {
     card.hidden = true;
     return;
@@ -1182,7 +1707,7 @@ function renderInitialOnboardingWizard(initialQuestions) {
 }
 
 async function skipAllInitialOnboarding() {
-  localStorage.setItem("cyclecare_onboarding_wizard_done", "1");
+  writeStored("cyclecare_onboarding_wizard_done", "1");
   const card = document.getElementById("onboarding-wizard-card");
   if (card) card.hidden = true;
   try {
@@ -1199,7 +1724,7 @@ async function skipAllInitialOnboarding() {
 }
 
 async function saveInitialOnboardingWizard() {
-  localStorage.setItem("cyclecare_onboarding_wizard_done", "1");
+  writeStored("cyclecare_onboarding_wizard_done", "1");
   const card = document.getElementById("onboarding-wizard-card");
   if (card) card.hidden = true;
   const wiz = state.wizardDraft || {};
@@ -1781,15 +2306,34 @@ async function exportFullJson() {
     a.remove();
     URL.revokeObjectURL(url);
     showToast(i18nText("ui.feedback.export_success", "تم تجهيز ملف التصدير."), "ok");
+    writeStored(BACKUP_REMINDER_KEY, todayIso());
   } catch (e) {
     showToast(e.message, "danger");
   }
+}
+
+const BACKUP_REMINDER_KEY = "cyclecare.last_backup";
+const BACKUP_REMINDER_DAYS = 30;
+function daysSince(iso) {
+  if (!iso) return Infinity;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return Infinity;
+  return Math.floor((Date.now() - d.getTime()) / 86400000);
+}
+function checkBackupReminder() {
+  try {
+    const last = readStored(BACKUP_REMINDER_KEY);
+    if (daysSince(last) >= BACKUP_REMINDER_DAYS) {
+      showToast(i18nText("ui.feedback.backup_reminder", "لم يتم إجراء نسخ احتياطي منذ 30 يومًا أو أكثر. احفظ بياناتك."), "warn");
+    }
+  } catch (e) { /* ignore */ }
 }
 
 async function loadCycles() {
   const list = document.getElementById("cycles-list");
   try {
     const rows = await api(`/v1/cycles?user_key=${encodeURIComponent(deviceKey())}`);
+    renderHeroCycle(rows);
     updateCycleKpis(rows);
     loadPrediction();
     document.getElementById("cycles-count").textContent =
@@ -2167,6 +2711,7 @@ async function deleteAllData() {
 /* ---------------- التعريب والتهيئة ---------------- */
 
 function renderAllLocalizedWidgets() {
+  renderHeroCycle();
   renderSuggestions();
   renderQuickSymptoms();
   renderSeverityPills();
@@ -2244,6 +2789,25 @@ function setAuthTab(mode) {
   }
 }
 
+async function deleteAccountPermanently() {
+  if (!state.authUser) return;
+  const ok = await askConfirm(i18nText(
+    "ui.auth.delete_account_confirm",
+    "سيُحذف حسابكِ وكل دوراتكِ وأعراضكِ ولا يمكن التراجع. هل أنتِ متأكدة؟"));
+  if (!ok) return;
+  try {
+    await api("/v1/account", "DELETE");
+    clearAuthTokens();
+    state.messages = [];
+    showToast(i18nText("ui.auth.delete_account_done", "تم حذف حسابكِ وكل بياناته."), "ok");
+    closeDrawer(document.getElementById("auth-panel"));
+    await refreshTracker();
+  } catch (e) {
+    const prefix = i18nText("ui.feedback.action_error", "تعذّر تنفيذ الإجراء");
+    showToast(`${prefix}: ${e.message}`, "danger");
+  }
+}
+
 function clearAuthTokens() {
   state.authUser = null;
   localStorage.removeItem(ACCESS_TOKEN_KEY);
@@ -2261,7 +2825,7 @@ function applyProfileToLocal(profile) {
     contraception: profile.contraception ?? null,
     conditions: Array.isArray(profile.conditions) ? profile.conditions : [],
   };
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+  writeStored(SETTINGS_KEY, JSON.stringify(merged));
   fillSettingsForm(merged);
   updateFixedEmergencyButton(merged.country_code);
 }
@@ -2413,7 +2977,7 @@ async function savePinSettings() {
     showToast(i18nText("ui.auth.pin_invalid", "رمز PIN غير صحيح."), "danger");
     return;
   }
-  localStorage.setItem(LOCAL_PIN_KEY, pin);
+  writeStored(LOCAL_PIN_KEY, pin);
   if (state.authUser) {
     try {
       const res = await api("/v1/auth/pin", "POST", { pin });
@@ -2427,7 +2991,7 @@ async function savePinSettings() {
 }
 
 async function clearPinSettings() {
-  localStorage.removeItem(LOCAL_PIN_KEY);
+  removeStored(LOCAL_PIN_KEY);
   if (state.authUser) {
     try {
       const res = await api("/v1/auth/pin", "POST", { clear_pin: true });
@@ -2457,7 +3021,7 @@ async function unlockAppWithPin(event) {
   if (event) event.preventDefault();
   const input = document.getElementById("unlock-pin-input");
   const candidate = (input?.value || "").trim();
-  const localPin = localStorage.getItem(LOCAL_PIN_KEY);
+  const localPin = readStored(LOCAL_PIN_KEY);
 
   let valid = false;
   if (localPin && candidate === localPin) {
@@ -2483,7 +3047,7 @@ async function unlockAppWithPin(event) {
 
 function applyDisguiseMode(enabled) {
   const active = Boolean(enabled);
-  localStorage.setItem(DISGUISE_KEY, active ? "1" : "0");
+  writeStored(DISGUISE_KEY, active ? "1" : "0");
   const cb = document.getElementById("disguise-checkbox");
   if (cb) cb.checked = active;
 
@@ -2516,7 +3080,7 @@ async function toggleDisguiseMode(enabled) {
 
 async function toggleAiConsent(granted) {
   state.aiConsentGranted = Boolean(granted);
-  localStorage.setItem(AI_CONSENT_KEY, state.aiConsentGranted ? "1" : "0");
+  writeStored(AI_CONSENT_KEY, state.aiConsentGranted ? "1" : "0");
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("send-btn");
   if (input) input.disabled = !state.aiConsentGranted;
@@ -2533,7 +3097,7 @@ async function toggleAiConsent(granted) {
 
 function clearChatHistory() {
   state.history = [];
-  localStorage.removeItem(CHAT_HISTORY_KEY);
+  removeStored(CHAT_HISTORY_KEY);
   const c = chatEl();
   if (c && state.welcomeHtml) {
     c.innerHTML = state.welcomeHtml;
@@ -2543,7 +3107,7 @@ function clearChatHistory() {
 
 function toggleSafeReminder(enabled) {
   const active = Boolean(enabled);
-  localStorage.setItem(SAFE_REMINDER_KEY, active ? "1" : "0");
+  writeStored(SAFE_REMINDER_KEY, active ? "1" : "0");
   if (active && typeof Notification !== "undefined" && Notification.permission === "default") {
     Notification.requestPermission().catch(() => null);
   }
@@ -2551,9 +3115,9 @@ function toggleSafeReminder(enabled) {
 }
 
 function encryptPrivateNote(plainText) {
-  const pin = localStorage.getItem(LOCAL_PIN_KEY);
+  const pin = readStored(LOCAL_PIN_KEY);
   if (!pin || !plainText) return plainText;
-  const badge = i18nText("ui.today_screen.encrypted_note_badge", "ملاحظة مشفّرة محليًا بـ PIN 🔒");
+  const badge = i18nText("ui.today_screen.encrypted_note_badge", "ملاحظة مشفّرة محليًا بـ PIN");
   try {
     const encoded = btoa(unescape(encodeURIComponent(plainText)));
     return `[ENC:${badge}]${encoded}`;
@@ -2598,38 +3162,129 @@ function phoneHtml(number, verified) {
 
 const todayIso = () => new Date().toISOString().slice(0, 10);
 
-initTheme();
-state.welcomeHtml = chatEl() ? chatEl().innerHTML : "";
-fillSettingsForm(loadSettings());
-if (localStorage.getItem(DISGUISE_KEY) === "1") {
-  applyDisguiseMode(true);
-}
-if (localStorage.getItem(LOCAL_PIN_KEY)) {
-  lockAppNow();
-}
-initI18n().then(async () => {
+async function bootApp() {
+  // CSP يمنع onclick المضمّن؛ نربطه بمستمعات قبل أي عمل آخر حتى لا تبقى
+  // الأزرار معطّلة إن تعثّر التحميل.
+  wireStaticHandlers();
+  // IndexedDB هي المصدر الأساسي: ننتظر جاهزيتها قبل أي قراءة للإعدادات
+  // حتى لا يظهر للقراءة الأولى (المظهر/الموافقة/الإعدادات) مخزن أقدم.
+  await storageReady();
+  state.aiConsentGranted = (readStored(AI_CONSENT_KEY) ?? "1") === "1";
+  initTheme();
+  checkBackupReminder();
+  initCalmMotion();
+  initComposerDock();
+  state.welcomeHtml = chatEl() ? chatEl().innerHTML : "";
+  fillSettingsForm(loadSettings());
+  if (readStored(DISGUISE_KEY) === "1") {
+    applyDisguiseMode(true);
+  }
+  if (readStored(LOCAL_PIN_KEY)) {
+    lockAppNow();
+  }
+  await initI18n();
   renderAuthState();
   await restoreAuthSession();
+  // مزامنة موافقة المساعد الذكي مع الخادم: الافتراضي «ممنوحة» محليًا،
+  // لكن الخادم يتطلب صفًّا صريحًا (opt-in). نحفظها عند التحميل.
+  const consentCb = document.getElementById("consent-ai-checkbox");
+  if (consentCb) consentCb.checked = state.aiConsentGranted;
+  try { await toggleAiConsent(state.aiConsentGranted); } catch { /* محفوظ محليًا */ }
   await Promise.all([loadCycles(), loadStructuredDayLog()]);
   flushOfflineDailyLogQueue();
   registerPwaServiceWorker();
+  // يُستخدم في CSS لإظهار الواجهة بسلاسة بعد التحميل لا قبله (بلا وميض).
+  document.documentElement.classList.add("app-ready");
+}
+
+bootApp().catch(() => {
+  // لا نُبقي الواجهة مخفية إن تعثّر الإقلاع.
+  document.documentElement.classList.add("app-ready");
 });
 
-document.getElementById("c-date").value = todayIso();
-document.getElementById("s-date").value = todayIso();
+const cycleDateInput = document.getElementById("c-date");
+const symptomDateInput = document.getElementById("s-date");
+if (cycleDateInput) {
+  cycleDateInput.value = todayIso();
+  cycleDateInput.max = todayIso();
+}
+if (symptomDateInput) {
+  symptomDateInput.value = todayIso();
+  symptomDateInput.max = todayIso();
+}
+const todayLogInput = document.getElementById("today-log-date");
+if (todayLogInput) todayLogInput.max = todayIso();
+
+function updateNetBanner() {
+  const banner = document.getElementById("net-banner");
+  const text = document.getElementById("net-banner-text");
+  if (!banner || !text) return;
+  const offline = navigator.onLine === false;
+  banner.hidden = !offline;
+  banner.classList.toggle("offline", offline);
+  text.textContent = i18nText(
+    "ui.net.offline",
+    "لا يوجد اتصال بالإنترنت — التتبّع يعمل محليًا وسيُزامَن عند عودة الشبكة.");
+}
+
+window.addEventListener("offline", updateNetBanner);
+window.addEventListener("online", () => {
+  updateNetBanner();
+  showToast(i18nText("ui.net.online", "عاد الاتصال — يمكنكِ المتابعة."), "ok");
+  flushOfflineDailyLogQueue();
+});
+updateNetBanner();
+updateComposerCount(document.getElementById("input"));
+
+/* تنقّل لوحة المفاتيح بين التبويبات (سهمان يمين/يسار) — مطلوب لقارئ الشاشة. */
+function enableArrowTabNav() {
+  document.querySelectorAll('[role="tablist"]').forEach((list) => {
+    list.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      const tabs = Array.from(list.querySelectorAll('[role="tab"]'))
+        .filter((tab) => !tab.disabled && !tab.hidden);
+      const index = tabs.indexOf(document.activeElement);
+      if (index === -1) return;
+      event.preventDefault();
+      const step = event.key === "ArrowRight" ? 1 : -1;
+      const next = tabs[(index + step + tabs.length) % tabs.length];
+      next.focus();
+      next.click();
+    });
+  });
+}
+enableArrowTabNav();
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
     const confirmModal = document.getElementById("confirm-modal");
+    const authPanel = document.getElementById("auth-panel");
     const tracker = document.getElementById("tracker");
     const settings = document.getElementById("settings");
-    const authPanel = document.getElementById("auth-panel");
-    if (confirmModal && !confirmModal.hidden) resolveConfirm(false);
-    else if (authPanel && !authPanel.hidden) authPanel.hidden = true;
-    else if (!tracker.hidden) tracker.hidden = true;
-    else if (!settings.hidden) settings.hidden = true;
-    else closeOverlay();
+    if (confirmModal && !confirmModal.hidden) {
+      resolveConfirm(false);
+    } else if (authPanel && !authPanel.hidden) {
+      closeDrawer(authPanel);
+    } else if (tracker && !tracker.hidden) {
+      closeDrawer(tracker);
+    } else if (settings && !settings.hidden) {
+      closeDrawer(settings);
+    } else {
+      closeOverlay();
+    }
   }
 });
 
+/* "/" تنقل سريع إلى مربّع السؤال حين لا تكون المؤشرة داخل حقل كتابة. */
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target && e.target.tagName ? e.target.tagName : "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable)) return;
+  const input = document.getElementById("input");
+  if (!input) return;
+  e.preventDefault();
+  input.focus();
+});
+
 scrollBottom();
+
