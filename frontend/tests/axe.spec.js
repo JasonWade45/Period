@@ -4,6 +4,8 @@
  * يُشغَّل: npx playwright test tests/axe.spec.js
  *
  * يُفحص الثيمان الفاتح والغامق، لأن ألوان الثيم الغامق توكنز مستقلة تمامًا.
+ * الدرجات (التتبع/الإعدادات/الحساب) مخفية عند الإقلاع، فلا يفحصها axe
+ * إلا بعد فتحها، hence one case per drawer per theme.
  */
 const { test, expect } = require("@playwright/test");
 const { openApp } = require("./fixtures");
@@ -15,11 +17,28 @@ try {
   AxeBuilder = null;
 }
 
+const drawers = [
+  { name: "tracker", open: async (page) => {
+      await page.locator("#menu-btn").click();
+      await page.locator("#tracker-btn").click();
+      await expect(page.locator("#tracker")).toBeVisible();
+    } },
+  { name: "settings", open: async (page) => {
+      await page.locator("#menu-btn").click();
+      await page.locator("#settings-btn").click();
+      await expect(page.locator("#settings")).toBeVisible();
+    } },
+  { name: "auth-panel", open: async (page) => {
+      await page.locator("#menu-btn").click();
+      await page.locator("#auth-btn").click();
+      await expect(page.locator("#auth-panel")).toBeVisible();
+    } },
+];
+
 for (const theme of ["light", "dark"]) {
   test(`accessibility (${theme}): no critical/serious violations`, async ({ page }) => {
     test.skip(!AxeBuilder, "axe-core not installed");
     await openApp(page, { colorScheme: theme });
-    // نتأكد أن الثيم المطلوب فعلًا مطبَّق قبل الفحص.
     await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
 
     const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
@@ -28,18 +47,17 @@ for (const theme of ["light", "dark"]) {
     expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
   });
 
-  test(`accessibility (${theme}): tracker drawer`, async ({ page }) => {
-    test.skip(!AxeBuilder, "axe-core not installed");
-    await openApp(page, { colorScheme: theme });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    // الدرج مخفي عند الإقلاع (وزرّه داخل قائمة الهيدر)، فلا يفحصه axe إلا بعد فتحه.
-    await page.locator("#menu-btn").click();
-    await page.locator("#tracker-btn").click();
-    await expect(page.locator("#tracker")).toBeVisible();
+  for (const drawer of drawers) {
+    test(`accessibility (${theme}): ${drawer.name} drawer`, async ({ page }) => {
+      test.skip(!AxeBuilder, "axe-core not installed");
+      await openApp(page, { colorScheme: theme });
+      await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+      await drawer.open(page);
 
-    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
-    const serious = results.violations.filter(
-      (v) => v.impact === "critical" || v.impact === "serious");
-    expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
-  });
+      const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+      const serious = results.violations.filter(
+        (v) => v.impact === "critical" || v.impact === "serious");
+      expect(serious, JSON.stringify(serious, null, 2)).toEqual([]);
+    });
+  }
 }
