@@ -27,6 +27,16 @@ def _conn(path: Path, key: str):
     return c
 
 
+def _clean_sidecars(path: Path) -> None:
+    for suf in ("-wal", "-shm", "-journal"):
+        side = Path(str(path) + suf)
+        if side.exists():
+            try:
+                side.unlink()
+            except OSError:
+                pass
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", default="data/cyclecare.db")
@@ -42,20 +52,30 @@ def main() -> int:
         print("missing db:", db)
         return 2
     c = _conn(db, old_key)
+    try:
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        c.commit()
+    except Exception:
+        pass
     integrity = c.execute("PRAGMA integrity_check").fetchone()
     print("integrity_check:", integrity[0] if integrity else None)
     if args.dry_run:
         c.close()
         print("dry-run ok; no changes")
         return 0
+    c.close()
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup = db.with_name(f"{db.name}.rekey-{stamp}.bak")
-    c.close()
     shutil.copy2(db, backup)
+    _clean_sidecars(backup)
     print("backup:", backup)
     c = _conn(db, old_key)
     c.execute("PRAGMA rekey = '" + new_key.replace("'", "''") + "'")
+    c.commit()
+    post = c.execute("PRAGMA integrity_check").fetchone()
+    print("post_rekey_integrity:", post[0] if post else None)
     c.close()
+    _clean_sidecars(db)
     print("rekey ok; restart the app with NEW_DB_ENCRYPTION_KEY")
     return 0
 

@@ -81,7 +81,7 @@ def _encrypt_existing_rows(conn: sqlite3.Connection) -> None:
             rows = conn.execute(
                 f"SELECT {pk}, {', '.join(cols)} FROM {table}"
             ).fetchall()
-        except (sqlite3.OperationalError, Exception):
+        except sqlite3.OperationalError:
             continue
         for r in rows:
             updates: dict = {}
@@ -100,7 +100,8 @@ def _encrypt_existing_rows(conn: sqlite3.Connection) -> None:
 def _encrypt_database_sqlcipher(conn: sqlite3.Connection) -> None:
     """ترحيل v4: no-op at SQL level — التشفير تم على مستوى الملف (ensure_encrypted_db).
 
-    يُسجَّل فقط لإثبات أن قاعدة البيانات مشفرة بالكامل (SQLCipher)."""
+    يُسجَّل فقط لإثبات أن قاعدة البيانات مشفرة بالكامل (SQLCipher).
+    """
     return None
 
 
@@ -109,8 +110,9 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
 
     - إن لم يكن الملف موجودًا: لا شيء (ستُنشأ مشفرة لاحقًا).
     - إن فُتح بالـ key: done.
-    - إن كان plaintext (أو key خاطئ): نسخة احتياطية *.pre-v4*.bak (محتفظ بها)،
-      إنشاء نسخة مشفرة، التحقق من counts لكل جدول، ثم swap ذري.
+    - إن كان plaintext SQLite: backup *.pre-v4*.bak (محتفظ بها)، إنشاء نسخة
+      مشفرة، التحقق من counts + checksum عينة + integrity_check، ثم swap ذري.
+    - إن لم يكن plaintext (مشفر/خاطئ/تالف): خطأ واضح، الأصل سليم.
     """
     from .sqlite_db import connect as sql_connect, db_encryption_key, raw_sqlite_connect
 
@@ -121,27 +123,44 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
     # Try opening as encrypted.
     try:
         c = sql_connect(path)
+        # Read an encrypted page to actually verify the key (SELECT 1 may not
+        # touch storage and could pass with a wrong key).
         c.execute("SELECT COUNT(*) FROM sqlite_master")
         c.close()
         return
     except Exception:
         pass
-    # Legacy plaintext (or wrong key): migrate file. Assume plaintext source.
+
+    # Distinguish real plaintext from encrypted/wrong-key/corrupt files to avoid
+    # destroying data by treating a wrong-key DB as plaintext.
+    try:
+        header = path.read_bytes()[:16]
+    except OSError as exc:
+        raise RuntimeError(f"cannot read db file: {exc}") from exc
+    if header != b"SQLite format 3\x00":
+        raise RuntimeError(
+            "database is not plaintext SQLite and could not be opened with "
+            "DB_ENCRYPTION_KEY (wrong key or corrupt file); original left untouched."
+        )
+
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     backup_path = path.with_name(f"{path.name}.pre-v4.bak")
     if backup_path.exists():
         backup_path = path.with_name(f"{path.name}.pre-v4-{stamp}.bak")
-    # checkpoint WAL into main file before copying
+
+    # checkpoint WAL into the main file before copying (must succeed)
     try:
         _c = raw_sqlite_connect(path)
         _c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         _c.commit()
         _c.close()
-    except Exception:
-        pass
+    except Exception as exc:
+        raise RuntimeError(f"wal checkpoint failed; original left untouched: {exc}") from exc
+
     if not backup_path.exists():
         shutil.copy2(path, backup_path)
-    # remove sidecars
+
+    # remove sidecars before building the encrypted copy
     for suf in ("-wal", "-shm", "-journal"):
         side = Path(str(path) + suf)
         if side.exists():
@@ -149,55 +168,86 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
                 side.unlink()
             except OSError:
                 pass
+
     tmp = path.with_name(path.name + ".v4tmp")
     if tmp.exists():
-        tmp.unlink()
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
     src = dst = None
     try:
         src = raw_sqlite_connect(path)
         src.row_factory = sqlite3.Row
         dst = sql_connect(tmp)
         dst.row_factory = None
-        # Recreate schema from source (works for any DB, main or KB).
-        schema_sqls = [r[0] for r in src.execute(
-            "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL"
+
+        # Create tables first (indexes/views/triggers after data).
+        table_sqls = [r[0] for r in src.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL "
+            "AND name NOT LIKE 'sqlite_%'"
         ).fetchall()]
-        for sql in schema_sqls:
+        for sql in table_sqls:
             dst.execute(sql)
         dst.executescript(LEDGER_SQL)
+
         tables = [r[0] for r in src.execute(
             "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
         ).fetchall()]
+
         for t in tables:
-            cols = [r[1] for r in src.execute(f"PRAGMA table_info({t})").fetchall()]
+            cols = [r[1] for r in src.execute(f'PRAGMA table_info("{t}")').fetchall()]
             if not cols:
                 continue
-            rows = src.execute(f"SELECT {', '.join(cols)} FROM {t}").fetchall()
+            col_list = ", ".join(f'"{c}"' for c in cols)
+            rows = src.execute(f"SELECT {col_list} FROM \"{t}\"").fetchall()
             placeholders = ",".join("?" * len(cols))
             dst.executemany(
-                f"INSERT INTO {t} ({', '.join(cols)}) VALUES ({placeholders})",
+                f'INSERT INTO "{t}" ({col_list}) VALUES ({placeholders})',
                 [tuple(r[c] for c in cols) for r in rows],
             )
+
+        # preserve AUTOINCREMENT counters
+        try:
+            for name, seq in src.execute("SELECT name, seq FROM sqlite_sequence").fetchall():
+                dst.execute("INSERT OR REPLACE INTO sqlite_sequence(name, seq) VALUES (?, ?)", (name, seq))
+        except sqlite3.OperationalError:
+            pass
+
         dst.commit()
+
         # verify counts + sample checksum
         for t in tables:
-            c1 = src.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-            c2 = dst.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
+            c1 = src.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+            c2 = dst.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
             if c1 != c2:
                 raise RuntimeError(f"row count mismatch for {t}: {c1} vs {c2}")
-            sample_sql = f"SELECT * FROM {t} ORDER BY rowid LIMIT 50"
             try:
-                s1 = src.execute(sample_sql).fetchall()
-                s2 = dst.execute(sample_sql).fetchall()
+                s1 = src.execute(f'SELECT * FROM "{t}" ORDER BY rowid LIMIT 50').fetchall()
+                s2 = dst.execute(f'SELECT * FROM "{t}" ORDER BY rowid LIMIT 50').fetchall()
             except Exception:
-                continue
+                try:
+                    s1 = src.execute(f'SELECT * FROM "{t}" LIMIT 50').fetchall()
+                    s2 = dst.execute(f'SELECT * FROM "{t}" LIMIT 50').fetchall()
+                except Exception:
+                    continue
             h1 = hashlib.sha256(repr([tuple(r) for r in s1]).encode()).hexdigest()
             h2 = hashlib.sha256(repr([tuple(r) for r in s2]).encode()).hexdigest()
             if h1 != h2:
                 raise RuntimeError(f"sample checksum mismatch for {t}")
+
         integrity = dst.execute("PRAGMA integrity_check").fetchone()
-        if not integrity or integrity[0] != "ok":
+        if not (integrity and integrity[0] == "ok"):
             raise RuntimeError(f"integrity_check failed: {integrity}")
+
+        # indexes / views / triggers after data
+        other_sqls = [r[0] for r in src.execute(
+            "SELECT sql FROM sqlite_master WHERE type IN ('index','view','trigger') "
+            "AND sql IS NOT NULL"
+        ).fetchall()]
+        for sql in other_sqls:
+            dst.execute(sql)
+        dst.commit()
     except Exception as exc:
         try:
             if dst is not None:
@@ -209,24 +259,23 @@ def ensure_encrypted_db(db_path: Path | str) -> None:
                 src.close()
         except Exception:
             pass
-        for p in (tmp, Path(str(tmp) + "-wal"), Path(str(tmp) + "-shm")):
+        for p in (tmp, Path(str(tmp) + "-wal"), Path(str(tmp) + "-shm"), Path(str(tmp) + "-journal")):
             try:
                 p.unlink(missing_ok=True)
             except OSError:
                 pass
         raise RuntimeError(f"SQLCipher migration v4 failed; original left untouched: {exc}") from exc
+
     src.close()
     dst.close()
     try:
         os.replace(tmp, path)
-    except PermissionError:
-        try:
-            os.remove(path)
-        except FileNotFoundError:
-            pass
-        os.rename(tmp, path)
+    except OSError as exc:
+        # Do not delete the original; keep tmp for retry.
+        raise RuntimeError(f"swap failed; original left untouched, tmp={tmp}: {exc}") from exc
+
     # Ensure no stale plaintext sidecars remain next to the encrypted file.
-    for suf in ("-wal", "-shm"):
+    for suf in ("-wal", "-shm", "-journal"):
         side = Path(str(path) + suf)
         if side.exists():
             try:
@@ -249,7 +298,12 @@ def _now() -> str:
 
 def applied_versions(conn: sqlite3.Connection) -> set[int]:
     conn.execute(LEDGER_SQL)
-    return {int(r["version"]) for r in conn.execute("SELECT version FROM schema_migrations")}
+    rows = conn.execute("SELECT version FROM schema_migrations").fetchall()
+    out = set()
+    for r in rows:
+        v = r["version"] if isinstance(r, dict) else (r["version"] if hasattr(r, "keys") else r[0])
+        out.add(int(v))
+    return out
 
 
 def _has_user_tables(conn: sqlite3.Connection) -> bool:
@@ -257,7 +311,11 @@ def _has_user_tables(conn: sqlite3.Connection) -> bool:
         "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
         " AND name NOT LIKE 'sqlite_%' AND name != 'schema_migrations'"
     ).fetchone()
-    return bool(row and next(iter(row.values())))
+    if isinstance(row, dict):
+        val = next(iter(row.values()))
+    else:
+        val = row[0]
+    return bool(val)
 
 
 def backup_database(conn: sqlite3.Connection, db_path: Path,
@@ -270,8 +328,12 @@ def backup_database(conn: sqlite3.Connection, db_path: Path,
         f"{db_path.name}.pre-v{target_version}-{stamp}.bak")
     try:
         from .sqlite_db import connect as sql_connect
-        with sql_connect(backup_path) as backup:
-            conn.backup(backup)
+        backup_conn = sql_connect(backup_path)
+        try:
+            conn.backup(backup_conn)
+            backup_conn.commit()
+        finally:
+            backup_conn.close()
     except Exception:  # pragma: no cover — لا نُسقط الإقلاع لفشل نسخ
         return None
     return backup_path

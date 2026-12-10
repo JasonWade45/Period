@@ -14,13 +14,9 @@ def db_encryption_key() -> str:
     key = getattr(settings, "db_encryption_key", "") or os.environ.get("DB_ENCRYPTION_KEY", "")
     key = (key or "").strip()
     if not key:
-        raise RuntimeError(
-            "DB_ENCRYPTION_KEY is required (no default). Set it in .env or environment."
-        )
+        raise RuntimeError("DB_ENCRYPTION_KEY is required (no default). Set it in .env or environment.")
     if len(key) < 32:
-        raise RuntimeError(
-            "DB_ENCRYPTION_KEY must be at least 32 characters (no default)."
-        )
+        raise RuntimeError("DB_ENCRYPTION_KEY must be at least 32 characters (no default).")
     return key
 
 
@@ -35,7 +31,6 @@ def connect(path: Path | str, *, timeout: int = 10, check_same_thread: bool = Tr
     conn = sqlcipher.connect(str(p), timeout=timeout, check_same_thread=check_same_thread)
     # PRAGMA key must be the first statement on the connection.
     conn.execute(_pragma_key_sql(db_encryption_key()))
-    # تأكيد أن المفتاح صحيح (SELECT 1 يُطلق خطأ إن كان خاطئًا)
     conn.execute("SELECT 1")
     conn.row_factory = lambda cursor, row: {d[0]: row[i] for i, d in enumerate(cursor.description)}
     return conn
