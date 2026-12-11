@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from .config import settings
@@ -1766,4 +1767,9 @@ if Path(settings.locales_path).exists():
 
 _FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 if _FRONTEND_DIR.exists():
+    # الصفحة الرئيسية = صفحة هبوط مستقلة، والتطبيق نفسه على /index.html.
+    @app.get("/", include_in_schema=False)
+    def landing_page() -> FileResponse:
+        return FileResponse(_FRONTEND_DIR / "landing.html")
+
     app.mount("/", StaticFiles(directory=str(_FRONTEND_DIR), html=True), name="frontend")

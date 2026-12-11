@@ -2580,7 +2580,8 @@ async function refreshInsights() {
       const card = document.createElement("div");
       card.className = "insight-card";
       const h = document.createElement("h4");
-      h.textContent = `${f.title} — ${f.rule_code}`;
+      // للمستخدمة نعرض العنوان المفهوم؛ الكود الداخلي لا يظهر إلا في التدقيق.
+      h.textContent = f.title;
       const p = document.createElement("p");
       p.textContent = data.glossary?.[f.rule_code] || "";
       const ev = document.createElement("small");
@@ -3226,6 +3227,11 @@ async function bootApp() {
   await Promise.all([loadCycles(), loadStructuredDayLog()]);
   flushOfflineDailyLogQueue();
   registerPwaServiceWorker();
+  // index.html هو التطبيق نفسه: صفحة الهبوط صارت مستقلة على "/"، فلا نكرّرها هنا.
+  const landingWrap = document.getElementById("landing-sections");
+  const landingNav = document.getElementById("lp-nav");
+  if (landingWrap) landingWrap.hidden = true;
+  if (landingNav) landingNav.hidden = true;
   // يُستخدم في CSS لإظهار الواجهة بسلاسة بعد التحميل لا قبله (بلا وميض).
   document.documentElement.classList.add("app-ready");
 }

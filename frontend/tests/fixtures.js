@@ -71,7 +71,8 @@ async function openApp(page, options = {}) {
   await page.clock.install({ time: FIXED_TIME });
   await stubApi(page);
   await page.emulateMedia({ reducedMotion: "reduce", colorScheme });
-  await page.goto(BASE, { waitUntil: "networkidle" });
+  // "/" صارت صفحة الهبوط؛ التطبيق نفسه على /index.html.
+  await page.goto(`${BASE}/index.html`, { waitUntil: "networkidle" });
   await page.waitForSelector("html.app-ready", { timeout: 15000 });
   await page.evaluate(() => document.fonts.ready);
 }

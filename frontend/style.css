@@ -2573,8 +2573,8 @@ body {
 .composer-count {
   font-variant-numeric: tabular-nums;
   font-size: 0.72rem;
+  /* بلا شفافية: الشفافية تُخفض التباين تحت AA (axe color-contrast). */
   color: var(--ink-soft);
-  opacity: 0.85;
   direction: ltr;
   unicode-bidi: isolate;
 }

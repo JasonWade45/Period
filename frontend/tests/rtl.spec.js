@@ -14,7 +14,20 @@
  * غير الاتجاهية، والتباعد العمودي للنص العربي.
  */
 const { test, expect } = require("@playwright/test");
-const { openApp } = require("./fixtures");
+const { BASE, openApp } = require("./fixtures");
+
+test("الصفحة الرئيسية صفحة هبوط، والتطبيق على /index.html", async ({ page }) => {
+  await page.goto(BASE, { waitUntil: "networkidle" });
+  await expect(page).toHaveTitle(/CycleCare/);
+  await expect(page.locator("a.btn-primary[href='/signup.html']").first()).toBeVisible();
+  await expect(page.locator("#chat-form")).toHaveCount(0);
+
+  await page.goto(`${BASE}/index.html`, { waitUntil: "networkidle" });
+  await page.waitForSelector("html.app-ready", { timeout: 15000 });
+  await expect(page.locator("#chat-form")).toBeVisible();
+  // لا نكرّر صفحة الهبوط داخل التطبيق.
+  await expect(page.locator("#landing-sections")).toBeHidden();
+});
 
 test.beforeEach(async ({ page }) => {
   await openApp(page);
