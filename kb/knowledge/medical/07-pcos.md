@@ -10,6 +10,7 @@ authored_by: ai_draft
 sources:
   - NHS | Polycystic ovary syndrome | https://www.nhs.uk/conditions/polycystic-ovary-syndrome-pcos/ | 2026-12-11
   - NHS | Irregular periods | https://www.nhs.uk/symptoms/irregular-periods/ | 2026-12-11
+  - ACOG | Polycystic Ovary Syndrome (PCOS) | https://www.acog.org/womens-health/faqs/polycystic-ovary-syndrome-pcos | 2026-12-11
 ---
 
 # تكيّس المبايض — Polycystic Ovary Syndrome (PCOS)
@@ -40,13 +41,20 @@ sources:
 ## الأسباب
 السبب الدقيق غير معروف، لكنه يتكرر في العائلات ويرتبط بخلل هرموني يشمل ارتفاع الإنسولين. كثير من المصابات يقاومن عمل الإنسولين فينتجن إنسولين أكثر، ويسهم ذلك في زيادة إنتاج هرمونات مثل التستوستيرون. (NHS، Polycystic ovary syndrome — https://www.nhs.uk/conditions/polycystic-ovary-syndrome-pcos/ ، قُرئ 2026-12-11)
 
+## علامات أخرى
+قد تظهر بقع جلدية سميكة مخملية غامقة، خاصة في الرقبة أو تحت الإبط. وتسمى هذه الحالة الشواك الأسود، وترتبط بمقاومة الإنسولين والسكري. (ACOG، Polycystic Ovary Syndrome (PCOS) — https://www.acog.org/womens-health/faqs/polycystic-ovary-syndrome-pcos ، قُرئ 2026-12-11)
+
 ## المخاطر على المدى الطويل
 ترتبط الحالة بزيادة احتمال الإصابة بداء السكري من النوع الثاني وارتفاع الكوليسترول في مراحل لاحقة من العمر. (NHS، Polycystic ovary syndrome — https://www.nhs.uk/conditions/polycystic-ovary-syndrome-pcos/ ، قُرئ 2026-12-11)
+
+ويزيد تكيّس المبايض احتمال مقاومة الإنسولين وداء السكري وأمراض القلب والأوعية الدموية والمتلازمة الأيضية. وقد تحدث فرط تنسج بطانة الرحم، وهو زيادة في سماكة البطانة، ويزيد احتمال سرطان بطانة الرحم. وقد يزيد أيضًا احتمال اضطرابات النوم مثل انقطاع النفس النومي، واحتمال الاكتئاب. (ACOG، Polycystic Ovary Syndrome (PCOS) — https://www.acog.org/womens-health/faqs/polycystic-ovary-syndrome-pcos ، قُرئ 2026-12-11)
 
 ## العلاج
 لا يوجد شفاء من الحالة، لكن الأعراض قابلة للعلاج. وفقدان الوزن مع غذاء صحي قد يحسّن بعض الأعراض عند من يعانين زيادة الوزن. وتتوفر أدوية لعلاج شعر الزيادة والدورات غير المنتظمة ومشكلات الخصوبة. وإذا لم تنفع أدوية الخصوبة فقد يُقترح إجراء جراحي بسيط يسمى تثقيب المبيض بالمنظار. (NHS، Polycystic ovary syndrome — https://www.nhs.uk/conditions/polycystic-ovary-syndrome-pcos/ ، قُرئ 2026-12-11)
 
 ومع العلاج تستطيع معظم المصابات الحمل. (NHS، Polycystic ovary syndrome — https://www.nhs.uk/conditions/polycystic-ovary-syndrome-pcos/ ، قُرئ 2026-12-11)
+
+العلاج يُختار حسب الأعراض والمشكلات الصحية الأخرى ورغبة المرأة في الحمل. حبوب منع الحمل المركبة تُنظّم الدورة وقد تقلّل الشعر الزائد وحب الشباب وتقلّل احتمال سرطان بطانة الرحم عند من لا ترغب في الحمل. وفقدان الوزن وحده قد ينظّم الدورة عند من تعاني زيادة الوزن. وقد تُستخدم أدوية حساسية الإنسولين لتحسين التبويض. (ACOG، Polycystic Ovary Syndrome (PCOS) — https://www.acog.org/womens-health/faqs/polycystic-ovary-syndrome-pcos ، قُرئ 2026-12-11)
 
 ## علاقته بالدورة
 قد تكون حبوب منع الحمل المركبة وسيلة تجعل الدورة أكثر انتظامًا عند المصابات. (NHS، Irregular periods — https://www.nhs.uk/symptoms/irregular-periods/ ، قُرئ 2026-12-11)

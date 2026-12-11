@@ -10,6 +10,7 @@ authored_by: ai_draft
 sources:
   - NHS | Periods | https://www.nhs.uk/conditions/periods/ | 2026-12-11
   - NHS | Periods and fertility in the menstrual cycle | https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/ | 2026-12-11
+  - MedlinePlus | Menstruation | https://medlineplus.gov/menstruation.html | 2026-12-11
 ---
 
 # مراحل الدورة الهرمونية — Hormonal Phases of the Menstrual Cycle
@@ -19,6 +20,11 @@ sources:
 
 ## مدة النزيف
 الدورة تستمر عادة من 2 إلى 7 أيام، وفي الغالب نحو 5 أيام. النزيف يكون أغزر في أول يومين. ويُفقد نحو 20 إلى 90 مل من الدم في الدورة. (NHS، Periods — https://www.nhs.uk/conditions/periods/ ، قُرئ 2026-12-11)
+
+وMedlinePlus يذكر مدة من 3 إلى 7 أيام. المصدران يختلفان في الحد الأدنى؛ الرقمان من المصدر نفسه منقولان كما هما. (MedlinePlus، Menstruation — https://medlineplus.gov/menstruation.html ، قُرئ 2026-12-11)
+
+## بداية الدورات
+تبدأ الدورات عند معظم الفتيات بين 9 و15 سنة، وقد تبدأ قبل ذلك أو بعده، وقد تحتاج سنوات قليلة لتصبح منتظمة. (MedlinePlus، Menstruation — https://medlineplus.gov/menstruation.html ، قُرئ 2026-12-11)
 
 ## الهرمونات
 الدورة يتحكم فيها الهرمونات. في كل دورة يرتفع الإستروجين فيجعل المبيض ينمّي بويضة ويطلقها، وفي الوقت نفسه تبدأ بطانة الرحم في التسمّك. في النصف الثاني من الدورة يساعد البروجسترون الرحم على الاستعداد لتعشيش الجنين. (NHS، Periods and fertility in the menstrual cycle — https://www.nhs.uk/conditions/periods/fertility-in-the-menstrual-cycle/ ، قُرئ 2026-12-11)

@@ -11,6 +11,7 @@ sources:
   - ACOG | Abnormal Uterine Bleeding | https://www.acog.org/womens-health/faqs/abnormal-uterine-bleeding | 2026-12-11
   - NHS | Periods | https://www.nhs.uk/conditions/periods/ | 2026-12-11
   - NHS | Irregular periods | https://www.nhs.uk/symptoms/irregular-periods/ | 2026-12-11
+  - MedlinePlus | Menstruation | https://medlineplus.gov/menstruation.html | 2026-12-11
 ---
 
 # النزيف الطبيعي وغير الطبيعي — Normal and Abnormal Uterine Bleeding
@@ -30,6 +31,9 @@ sources:
 - اختلاف في طول الدورة أكثر من 7 إلى 9 أيام.
 - غياب الدورة من 3 إلى 6 أشهر.
 - نزيف بعد انقطاع الطمث.
+
+## اختلاف بين المصادر
+MedlinePlus يصف النزيف المطول بأنه نزيف يستمر عادة أكثر من 8 أيام، بينما ACOG يضع الحد عند 7 أيام. الفرق يوم واحد، والرقمان منقولان كما وردا. (MedlinePlus، Menstruation — https://medlineplus.gov/menstruation.html ، قُرئ 2026-12-11)
 
 ## مزمن وحاد
 النزيف غير الطبيعي قد يكون مزمنًا، أي متكررًا لمدة 6 أشهر على الأقل. وقد يكون حادًا، أي نوبة مفاجئة غير معتادة. (ACOG، Abnormal Uterine Bleeding — https://www.acog.org/womens-health/faqs/abnormal-uterine-bleeding ، قُرئ 2026-12-11)

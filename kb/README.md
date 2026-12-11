@@ -22,6 +22,8 @@ kb/
 ```bash
 python tools/ingest_medical_kb.py --check-only     # فحص المستندات
 python tools/ingest_medical_kb.py --db data/kb.db  # استيراد كمسودات + تحقق من البحث
+python tools/reembed_kb.py --db data/kb.db         # بعد تغيير نموذج المتجهات
+python tools/kb_review_queue.py                    # كل ما ينتظر توقيع طبيبة
 ```
 
 المستندات تُستورد كمسودات `draft_unreviewed` عبر المسار الرسمي نفسه

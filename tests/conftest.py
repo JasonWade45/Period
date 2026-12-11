@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import tempfile
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +15,12 @@ os.environ.setdefault("ALLOW_LEGACY_QUERY_USER_KEY", "1")
 # ثابتًا (32 بايت) لفك/تشفير القيم في قاعدة البيانات المؤقتة.
 os.environ.setdefault("FIELD_ENCRYPTION_KEY", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
 os.environ.setdefault("DB_ENCRYPTION_KEY", "db-test-key-32chars-minimum-12345")
+# قواعد البيانات: مسار مؤقت دائمًا. سابقًا كان الاختبار يفتح قاعدة التطويع
+# الحقيقية (data/cyclecare.db)، فكل تغيير في مفتاح التشفير المحلي يكسر كل
+# الاختبارات، والاختبار قد يقرأ بيانات مستخدمة حقيقية.
+_TEST_DATA_DIR = Path(tempfile.mkdtemp(prefix="cyclecare-tests-"))
+os.environ.setdefault("DB_PATH", str(_TEST_DATA_DIR / "cyclecare-test.db"))
+os.environ.setdefault("KB_DB_PATH", str(_TEST_DATA_DIR / "kb-test.db"))
 
 import app.main as main
 from app.services.security import limiter
