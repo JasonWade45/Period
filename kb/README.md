@@ -6,10 +6,26 @@
 ```
 kb/
 ├─ knowledge/knowledge_seed.jsonl      مقاطع معرفة مكتوبة آليًا (بذرة)
+├─ knowledge/medical/*.md              مستندات طبية Markdown (مواضيع الدورة والصحة النسائية)
 ├─ eval/eval_questions_seed.jsonl      أسئلة تقييم صاحبة المشروع
 ├─ knowledge/glossary_ar.csv           قاموس المصطلحات — مصدر الحقيقة
 └─ knowledge/sources_registry.json     سجل المصادر وحالة الاعتماد
 ```
+
+## المستندات الطبية (`knowledge/medical/`)
+
+مستند Markdown واحد لكل موضوع. رأس المستند يحمل حقول قاعدة المعرفة نفسها
+(`id`, `source_id`, `title_ar`, `title_en`, `topic`, `language`, `status`,
+`authored_by`) وقائمة `sources` بصيغة `الجهة | العنوان | الرابط | تاريخ القراءة`.
+كل مستند ينتهي بجملة تنبيه إلزامية، ويُرفض إن خلا من مصدر أو رابط أو تاريخ قراءة.
+
+```bash
+python tools/ingest_medical_kb.py --check-only     # فحص المستندات
+python tools/ingest_medical_kb.py --db data/kb.db  # استيراد كمسودات + تحقق من البحث
+```
+
+المستندات تُستورد كمسودات `draft_unreviewed` عبر المسار الرسمي نفسه
+(`ingest_seed_as_drafts`)، فلا تصبح قابلة للاستشهاد قبل اعتماد طبيبة.
 
 ## ما يحدث عند وصول الملفات (بلا أي تعديل كود)
 
