@@ -158,19 +158,190 @@
       box-shadow: 0 8px 20px rgba(239, 95, 139, .3);
     }
 
-    /* ---------- demo video ---------- */
-    .demo-shell {
-      border-radius: 26px; padding: 12px;
-      background: linear-gradient(160deg, rgba(239, 95, 139, .28), rgba(155, 123, 255, .16));
+    /* ---------- cinematic demo (CSS/JS, no video) ---------- */
+    .cinema {
+      position: relative; border-radius: 26px; padding: 10px;
+      background: linear-gradient(160deg, rgba(239, 95, 139, .30), rgba(155, 123, 255, .16));
       border: 1px solid var(--card-line);
-      box-shadow: 0 30px 70px rgba(0, 0, 0, .5);
+      box-shadow: 0 34px 80px rgba(0, 0, 0, .55);
     }
-    .demo-shell video, .demo-shell .demo-frame {
-      width: 100%; border-radius: 18px; background: #0b070d; aspect-ratio: 16 / 10; object-fit: cover;
+    .cine-stage {
+      position: relative; overflow: hidden; border-radius: 18px;
+      aspect-ratio: 16 / 9; min-height: 320px;
+      background:
+        radial-gradient(80% 90% at 78% 12%, rgba(239, 95, 139, .22), transparent 60%),
+        radial-gradient(70% 80% at 15% 85%, rgba(155, 123, 255, .18), transparent 62%),
+        linear-gradient(160deg, #150d18, #0b070d 70%);
+      color: #fff; display: grid; grid-template-columns: 1.02fr .98fr;
+      align-items: center; gap: 8px; padding: 26px 30px;
+      isolation: isolate;
     }
-    .demo-caption { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: center; margin-top: 16px; color: var(--muted); font-size: 13.5px; }
-    .demo-caption b { color: var(--rose-2); }
-    .demo-fallback { padding: 26px; text-align: center; color: var(--muted); font-size: 14px; }
+    /* حبيبات فيلم خفيفة: نقش SVG صغير، بلا فلاتر ثقيلة. */
+    .cine-stage::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .22;
+      background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='120' height='120'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2'/></filter><rect width='120' height='120' filter='url(%23n)' opacity='.35'/></svg>");
+      mix-blend-mode: overlay;
+    }
+    .cine-bars::before, .cine-bars::after {
+      content: ""; position: absolute; inset-inline: 0; height: 26px; z-index: 4; pointer-events: none;
+      background: linear-gradient(#0b070d, transparent);
+    }
+    .cine-bars::before { top: 0; }
+    .cine-bars::after { bottom: 0; transform: rotate(180deg); }
+
+    .cine-copy { position: relative; z-index: 2; padding-inline-end: 8px; }
+    .cine-kicker {
+      display: inline-flex; align-items: center; gap: 8px;
+      font-size: 12px; letter-spacing: .04em; color: var(--rose-2);
+      background: rgba(239, 95, 139, .14); border: 1px solid rgba(239, 95, 139, .32);
+      padding: 5px 12px; border-radius: 999px;
+    }
+    .cine-title {
+      font-size: clamp(22px, 3vw, 34px); margin: 14px 0 8px; line-height: 1.28;
+      transition: opacity .35s ease, transform .45s cubic-bezier(.2, .7, .2, 1);
+    }
+    .cine-sub {
+      color: #c8b3c6; font-size: clamp(13px, 1.4vw, 15.5px); max-width: 40ch;
+      transition: opacity .35s ease, transform .45s cubic-bezier(.2, .7, .2, 1);
+    }
+    .cine-in { opacity: 0; transform: translateY(10px); }
+
+    .cine-chapters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 18px; }
+    .cine-chapters button {
+      font: inherit; font-size: 12px; color: #c8b3c6; cursor: pointer;
+      background: rgba(255, 255, 255, .05); border: 1px solid rgba(255, 255, 255, .1);
+      padding: 5px 11px; border-radius: 999px; transition: color .2s, background .2s, border-color .2s;
+    }
+    .cine-chapters button[aria-current="true"] {
+      color: #fff; background: rgba(239, 95, 139, .25); border-color: rgba(239, 95, 139, .6);
+    }
+
+    /* الجهاز والساحة */
+    .cine-device { position: relative; display: grid; place-items: center; z-index: 2; perspective: 1000px; }
+    .cine-phone {
+      width: min(250px, 82%); aspect-ratio: 9 / 18.4; border-radius: 30px;
+      padding: 8px; background: linear-gradient(170deg, #3a2a3d, #17101c);
+      border: 1px solid rgba(255, 255, 255, .16);
+      box-shadow: 0 26px 60px rgba(0, 0, 0, .6), inset 0 1px 0 rgba(255, 255, 255, .16);
+      transform: rotateY(-9deg) rotateX(3deg) translateY(0);
+      transition: transform .8s cubic-bezier(.2, .7, .2, 1);
+      will-change: transform;
+    }
+    .cine-screen {
+      position: relative; height: 100%; border-radius: 23px; overflow: hidden;
+      background: linear-gradient(180deg, #1b1120, #120c16);
+      padding: 14px 12px; display: flex; flex-direction: column; gap: 9px;
+    }
+    .cine-notch {
+      position: absolute; top: 7px; left: 50%; transform: translateX(-50%);
+      width: 52px; height: 5px; border-radius: 999px; background: rgba(255, 255, 255, .18);
+    }
+    .cine-appbar { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: #bfa9bd; margin-top: 4px; }
+    .cine-appbar b { color: #fff; font-size: 11px; }
+
+    /* مشاهد داخل الشاشة */
+    .cs {
+      position: absolute; inset: 34px 12px 12px; display: flex; flex-direction: column;
+      justify-content: center; gap: 9px;
+      opacity: 0; transform: translateY(12px) scale(.985); pointer-events: none;
+      transition: opacity .5s ease, transform .6s cubic-bezier(.2, .7, .2, 1);
+    }
+    .cs[data-active="1"] { opacity: 1; transform: none; }
+    .cs-row { display: flex; align-items: center; gap: 9px; }
+    .cs-card {
+      background: rgba(255, 255, 255, .055); border: 1px solid rgba(255, 255, 255, .1);
+      border-radius: 12px; padding: 10px 12px; font-size: 11.5px; color: #d9c9d6;
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .cs-card b { color: var(--rose-2); font-size: 12px; }
+    .cs-ring { position: relative; width: 96px; height: 96px; margin: 6px auto 2px; display: grid; place-items: center; }
+    .cs-ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+    .cs-ring circle { fill: none; stroke-width: 7; stroke-linecap: round; }
+    .cs-ring .track { stroke: rgba(255, 255, 255, .1); }
+    .cs-ring .val { stroke: url(#cineGrad); stroke-dasharray: 214; stroke-dashoffset: 214; transition: stroke-dashoffset 1.4s ease .15s; }
+    .cs[data-active="1"] .cs-ring .val { stroke-dashoffset: 128; }
+    .cs-ring span { font-size: 16px; font-weight: 700; }
+    .cs-caption { text-align: center; font-size: 11px; color: #bfa9bd; }
+    .cs-bars { display: flex; align-items: flex-end; gap: 8px; height: 78px; padding: 6px 4px 0; }
+    .cs-bars i {
+      flex: 1; border-radius: 6px 6px 3px 3px; height: 10%;
+      background: linear-gradient(180deg, var(--rose), rgba(239, 95, 139, .35));
+      transition: height .9s cubic-bezier(.2, .7, .2, 1);
+    }
+    .cs[data-active="1"] .cs-bars i { height: var(--h, 60%); }
+    .cs-bars i:nth-child(1) { transition-delay: .05s; }
+    .cs-bars i:nth-child(2) { transition-delay: .15s; }
+    .cs-bars i:nth-child(3) { transition-delay: .25s; }
+    .cs-bars i:nth-child(4) { transition-delay: .35s; }
+    .cs-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .cs-chips span {
+      font-size: 10.5px; padding: 6px 10px; border-radius: 999px;
+      background: rgba(239, 95, 139, .16); border: 1px solid rgba(239, 95, 139, .34); color: #ffd7e2;
+      opacity: 0; transform: translateY(6px); transition: opacity .4s, transform .5s;
+    }
+    .cs[data-active="1"] .cs-chips span { opacity: 1; transform: none; }
+    .cs-chips span:nth-child(2) { transition-delay: .12s; }
+    .cs-chips span:nth-child(3) { transition-delay: .24s; }
+    .cs-chips span:nth-child(4) { transition-delay: .36s; }
+    .cs-chips span:nth-child(5) { transition-delay: .48s; }
+    .cs-bubble { max-width: 88%; font-size: 11px; padding: 8px 10px; border-radius: 12px; opacity: 0; transform: translateY(8px); transition: opacity .4s, transform .5s; }
+    .cs[data-active="1"] .cs-bubble { opacity: 1; transform: none; }
+    .cs-bubble.me { align-self: flex-start; background: linear-gradient(135deg, #ef5f8b, #cf3a70); color: #fff; border-end-start-radius: 4px; }
+    .cs-bubble.bot { align-self: flex-end; background: rgba(255, 255, 255, .08); border: 1px solid rgba(255, 255, 255, .12); color: #e7d9e4; border-end-end-radius: 4px; transition-delay: .5s; }
+    .cs-alert {
+      margin-top: 4px; font-size: 10.5px; border-radius: 11px; padding: 9px 11px;
+      background: rgba(220, 60, 70, .18); border: 1px solid rgba(255, 90, 100, .5); color: #ffd0d4;
+      display: flex; align-items: center; gap: 6px; opacity: 0; transform: translateY(8px); transition: opacity .4s .9s, transform .5s .9s;
+    }
+    .cs[data-active="1"] .cs-alert { opacity: 1; transform: none; }
+    .cs-lock { display: grid; place-items: center; gap: 8px; margin: auto 0; text-align: center; }
+    .cs-lock .dot { width: 46px; height: 46px; border-radius: 15px; display: grid; place-items: center; font-size: 20px; background: rgba(239, 95, 139, .18); border: 1px solid rgba(239, 95, 139, .4); }
+    .cs-lock small { color: #bfa9bd; font-size: 9.5px; }
+
+    /* شريط التحكم */
+    .cine-controls {
+      position: absolute; inset-inline: 22px; bottom: 14px; z-index: 5;
+      display: flex; align-items: center; gap: 10px;
+      color: #e8dbe6; font-size: 11px;
+    }
+    .cine-controls button {
+      width: 30px; height: 30px; border-radius: 50%; cursor: pointer;
+      display: grid; place-items: center; color: inherit;
+      background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .22);
+    }
+    .cine-controls button:hover { background: rgba(255, 255, 255, .18); }
+    .cine-progress { flex: 1; height: 3px; border-radius: 999px; background: rgba(255, 255, 255, .16); overflow: hidden; }
+    .cine-progress i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--rose), #ffb3c8); }
+    .cine-time { font-variant-numeric: tabular-nums; min-width: 34px; text-align: center; color: #c8b3c6; }
+    .cine-caption {
+      position: absolute; inset-inline: 18px; bottom: 54px; z-index: 5; text-align: center;
+      font-size: 12px; color: #f2e6ef; pointer-events: none;
+    }
+    .cine-caption span { background: rgba(12, 8, 14, .72); border: 1px solid rgba(255, 255, 255, .12); padding: 5px 12px; border-radius: 999px; }
+
+    @media (max-width: 760px) {
+      .cine-stage {
+        grid-template-columns: 1fr; display: flex; flex-direction: column;
+        align-items: center; gap: 12px; padding: 16px 14px 56px; aspect-ratio: auto;
+      }
+      .cine-device { order: 0; }
+      .cine-phone { width: 160px; border-radius: 24px; padding: 6px; }
+      .cine-screen { border-radius: 19px; padding: 10px 9px; }
+      .cs { inset: 26px 9px 9px; gap: 7px; }
+      .cs-card { padding: 7px 9px; font-size: 10px; }
+      .cs-ring { width: 74px; height: 74px; }
+      .cine-copy { order: 1; text-align: center; padding: 0; }
+      .cine-kicker { font-size: 11px; }
+      .cine-title { font-size: 19px; margin: 8px 0 4px; }
+      .cine-sub { font-size: 12.5px; max-width: 30ch; margin-inline: auto; }
+      .cine-chapters { display: none; }
+      .cine-caption { display: none; }
+      .cine-controls { inset-inline: 14px; bottom: 10px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .cs, .cs-bubble, .cs-chips span, .cs-alert, .cine-title, .cine-sub { transition: none !important; }
+      .cine-phone { transform: none; }
+    }
 
     /* ---------- privacy ---------- */
     .split { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; align-items: stretch; }
@@ -220,7 +391,7 @@
       <a class="brand" href="/"><span class="brand-logo">C</span> CycleCare</a>
       <nav class="head-nav" aria-label="أقسام الصفحة">
         <a href="#features">المزايا</a>
-        <a href="#demo">الفيديو</a>
+        <a href="#demo">الجولة</a>
         <a href="#how">كيف تعمل</a>
         <a href="#faq">الأسئلة</a>
       </nav>
@@ -244,7 +415,7 @@
           </p>
           <div class="hero-ctas">
             <a class="btn btn-primary btn-lg" href="/signup.html">أنشئي حسابكِ</a>
-            <a class="btn btn-ghost btn-lg" href="#demo">شاهدي الفيديو</a>
+            <a class="btn btn-ghost btn-lg" href="#demo">شوفي الجولة</a>
           </div>
           <p class="hero-note">بلا بطاقة بنكية. بياناتكِ محفوظة ومشفّرة، ويمكنكِ حذف حسابكِ في أي وقت.</p>
           <div class="trust">
@@ -322,27 +493,100 @@
     <section class="block" id="demo">
       <div class="wrap">
         <div class="sec-head">
-          <h2>شاهدي الفيديو</h2>
-          <p>جولة سريعة في التطبيق: من صفحة البداية لحد تسجيل الدورة والرؤى والمساعد.</p>
+          <h2>شوفي الجولة</h2>
+          <p>عرض سينمائي قصير للتطبيق: من سجل اليوم لحد الرؤى وتنبيه الخطر.</p>
         </div>
-        <div class="demo-shell">
-          <video id="demo-video" controls muted playsinline preload="metadata"
-                 poster="media/demo-poster.jpg">
-            <source src="media/demo.mp4" type="video/mp4">
-            <source src="media/demo.webm" type="video/webm">
-          </video>
-          <div class="demo-fallback" id="demo-fallback" hidden>
-            الفيديو بيتحمّل. لو مش ظاهر، <a href="media/demo.mp4" style="color:var(--rose-2)">افتحيه من هنا</a>.
+        <div class="cinema" id="cinema">
+          <div class="cine-stage cine-bars">
+            <div class="cine-copy">
+              <span class="cine-kicker">جولة سينمائية · بدون صوت</span>
+              <h3 class="cine-title" id="cine-title">دورتك في لمحة</h3>
+              <p class="cine-sub" id="cine-sub">تتبّع واضح، رؤى مفهومة، ومساعد آمن.</p>
+              <div class="cine-chapters" id="cine-chapters">
+                <button type="button" data-go="0" aria-current="true">البداية</button>
+                <button type="button" data-go="1">سجل اليوم</button>
+                <button type="button" data-go="2">الأعراض</button>
+                <button type="button" data-go="3">الرؤى</button>
+                <button type="button" data-go="4">المساعد</button>
+                <button type="button" data-go="5">الخصوصية</button>
+              </div>
+            </div>
+
+            <div class="cine-device">
+              <div class="cine-phone" id="cine-phone">
+                <div class="cine-screen">
+                  <span class="cine-notch" aria-hidden="true"></span>
+                  <div class="cine-appbar"><b>CycleCare</b><span>اليوم</span></div>
+
+                  <div class="cs" data-scene="0">
+                    <div class="cs-ring">
+                      <svg viewBox="0 0 84 84" aria-hidden="true">
+                        <defs><linearGradient id="cineGrad" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0" stop-color="#ef5f8b"/><stop offset="1" stop-color="#ffb3c8"/>
+                        </linearGradient></defs>
+                        <circle class="track" cx="42" cy="42" r="34"/>
+                        <circle class="val" cx="42" cy="42" r="34"/>
+                      </svg>
+                      <span>12</span>
+                    </div>
+                    <div class="cs-caption">يوم 12 من دورتك</div>
+                    <div class="cs-card"><span>تسجيل اليوم</span><b>مكتمل ✓</b></div>
+                    <div class="cs-card"><span>أعراض مسجّلة</span><b>3</b></div>
+                  </div>
+
+                  <div class="cs" data-scene="1">
+                    <div class="cs-caption" style="text-align:right;font-size:10.5px;color:#e3d3e0">سجل النهارده السريع</div>
+                    <div class="cs-card"><span>هل النزيف بدأ؟</span><b>نعم</b></div>
+                    <div class="cs-card"><span>شدة النزيف</span><b>متوسط</b></div>
+                    <div class="cs-card"><span>الألم</span><b>خفيف</b></div>
+                    <div class="cs-card"><span>المزاج</span><b>مرتاح</b></div>
+                    <div class="cs-card" style="justify-content:center;background:rgba(239,95,139,.2);border-color:rgba(239,95,139,.45);color:#fff">حفظ ✓</div>
+                  </div>
+
+                  <div class="cs" data-scene="2">
+                    <div class="cs-caption" style="text-align:right;font-size:10.5px;color:#e3d3e0">أعراضك المختارة</div>
+                    <div class="cs-chips">
+                      <span>صداع</span><span>تقلصات</span><span>إرهاق</span><span>انتفاخ</span><span>تقلب مزاج</span><span>أرق</span>
+                    </div>
+                    <div class="cs-bars">
+                      <i style="--h:42%"></i><i style="--h:78%"></i><i style="--h:56%"></i><i style="--h:90%"></i>
+                    </div>
+                    <div class="cs-caption">تكرار آخر 4 دورات</div>
+                  </div>
+
+                  <div class="cs" data-scene="3">
+                    <div class="cs-card"><span>متوسط طول الدورة</span><b>28 يومًا</b></div>
+                    <div class="cs-card"><span>الانتظام</span><b>جيد</b></div>
+                    <div class="cs-card"><span>الدورة القادمة</span><b>تقريبًا 9 ديسمبر</b></div>
+                    <div class="cs-card" style="border-color:rgba(239,95,139,.4)"><span>ملاحظة</span><b>لا شيء يستدعي تنبيهًا</b></div>
+                  </div>
+
+                  <div class="cs" data-scene="4">
+                    <div class="cs-bubble me">عندي نزيف غزير ودوخة</div>
+                    <div class="cs-bubble bot">الأعراض دي تحتاج رعاية عاجلة. توجّهي لأقرب طوارئ.</div>
+                    <div class="cs-alert"><span>⚠</span> اتصلي بالإسعاف: 123</div>
+                  </div>
+
+                  <div class="cs" data-scene="5">
+                    <div class="cs-lock">
+                      <span class="dot">🔒</span>
+                      <strong style="font-size:11.5px">قفل بـ PIN</strong>
+                      <small>ووضع تمويه يخفي التطبيق</small>
+                    </div>
+                    <div class="cs-card"><span>بياناتك</span><b>مشفّرة</b></div>
+                    <div class="cs-card"><span>الحساب</span><b>محفوظ</b></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="cine-caption"><span id="cine-caption-text">دورتك في لمحة</span></div>
+            <div class="cine-controls">
+              <button type="button" id="cine-play" aria-label="إيقاف/تشغيل العرض">❚❚</button>
+              <div class="cine-progress"><i id="cine-bar"></i></div>
+              <span class="cine-time" id="cine-time">0:00</span>
+            </div>
           </div>
-        </div>
-        <div class="demo-caption">
-          <span><b>00:00</b> البداية</span>
-          <span><b>00:08</b> سجل اليوم</span>
-          <span><b>00:15</b> تسجيل دورة</span>
-          <span><b>00:22</b> الأعراض</span>
-          <span><b>00:30</b> الرؤى</span>
-          <span><b>00:38</b> المساعد وتنبيه الخطر</span>
-          <span><b>00:46</b> الخصوصية والحساب</span>
         </div>
       </div>
     </section>
@@ -441,7 +685,7 @@
       <div class="foot-inner">
         <span class="brand"><span class="brand-logo">C</span> CycleCare</span>
         <a href="#features">المزايا</a>
-        <a href="#demo">الفيديو</a>
+        <a href="#demo">الجولة</a>
         <a href="#faq">الأسئلة</a>
         <a href="/signup.html">حساب جديد</a>
         <a href="/signup.html#login">دخول</a>
@@ -452,6 +696,7 @@
     </div>
   </footer>
 
+  <script src="demo-cinema.js"></script>
   <script src="landing.js"></script>
 </body>
 </html>
